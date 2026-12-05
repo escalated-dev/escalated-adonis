@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+- **Dependencies:** openid-client ^6.9.1 and jose ^6.2.19 (#246, #242).
+- **Dev dependencies:** @escalated-dev/escalated 0.12.13 (exact pin), prettier ^3.10.2, better-sqlite3 ^13.2.0 (#243, #245, #244), plus @adonisjs/core ^7.7.2, @adonisjs/lucid ^22.5.1, @adonisjs/auth ^10.1.1, @adonisjs/inertia ^5.0.6, @adonisjs/mail ^10.4.1, @adonisjs/session ^8.4.0, @adonisjs/transmit ^3.0.3, @adonisjs/vite ^6.0.5, eslint ^10.16.0 and mysql2 ^3.26.1. The lockfile's transitive dependencies are refreshed within their ranges, which clears the `npm audit` findings (cross-spawn, minimatch, vite). TypeScript 7 stays deferred (`@adonisjs/assembler` peers TypeScript 5 or 6).
+- `@escalated-dev/escalated` 0.12.13 ships the agent browser extension pages (`Escalated/Agent/BrowserExtensions`, `Escalated/Agent/ConnectExtension`). This package has no browser extension flow yet, so they are listed as not rendered in `tests/page_name_parity.test.js`. The vendored widget bundle is unchanged; the frontend notes say backends do not need to update it for these releases.
+
 ## [0.7.14] - 2026-11-25
 
 ### Upgrading

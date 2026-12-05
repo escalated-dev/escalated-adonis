@@ -57,6 +57,10 @@ const NOT_YET_RENDERED = [
   // Not rendered by escalated-laravel either: the builder is part of
   // Workflows/Form.
   'Escalated/Admin/Workflows/Builder',
+  // Browser extension pages (frontend 0.12.13). This package has no browser
+  // extension connect flow or extension token list yet.
+  'Escalated/Agent/BrowserExtensions',
+  'Escalated/Agent/ConnectExtension',
 ]
 
 const PAGE_NAME = /'(Escalated\/[A-Za-z0-9/_]+)'/g
