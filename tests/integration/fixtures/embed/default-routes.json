@@ -1262,6 +1262,24 @@
     "handler": "BulkActionsController#handle"
   },
   {
+    "name": "escalated.agent.ai.rewrite",
+    "pattern": "/support/agent/ai/rewrite",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AgentAiAssistController#rewrite"
+  },
+  {
     "name": "escalated.agent.views.index",
     "pattern": "/support/agent/views",
     "methods": ["GET", "HEAD"],
@@ -1749,6 +1767,44 @@
       "resolveTicket"
     ],
     "handler": "AgentTicketsController#split"
+  },
+  {
+    "name": "escalated.agent.tickets.ai.suggest-reply",
+    "pattern": "/support/agent/tickets/:ticket/ai/suggest-reply",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess",
+      "resolveTicket"
+    ],
+    "handler": "AgentAiAssistController#suggestReply"
+  },
+  {
+    "name": "escalated.agent.tickets.ai.summarize",
+    "pattern": "/support/agent/tickets/:ticket/ai/summarize",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess",
+      "resolveTicket"
+    ],
+    "handler": "AgentAiAssistController#summarize"
   },
   {
     "name": "escalated.agent.chats.index",
@@ -2959,6 +3015,150 @@
       "ticketAccess"
     ],
     "handler": "AdminDataRetentionController#update"
+  },
+  {
+    "name": "escalated.admin.settings.ai",
+    "pattern": "/support/admin/settings/ai",
+    "methods": ["GET", "HEAD"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminAiAssistSettingsController#index"
+  },
+  {
+    "name": "escalated.admin.settings.ai.update",
+    "pattern": "/support/admin/settings/ai",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminAiAssistSettingsController#update"
+  },
+  {
+    "name": "escalated.admin.settings.ai.usage",
+    "pattern": "/support/admin/settings/ai/usage",
+    "methods": ["GET", "HEAD"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminAiAssistSettingsController#usage"
+  },
+  {
+    "name": "escalated.admin.settings.ai.test",
+    "pattern": "/support/admin/settings/ai/test",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminAiAssistSettingsController#test"
+  },
+  {
+    "name": "escalated.admin.settings.ai.models",
+    "pattern": "/support/admin/settings/ai/models",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminAiAssistSettingsController#models"
+  },
+  {
+    "name": "escalated.admin.settings.ai.connections.store",
+    "pattern": "/support/admin/settings/ai/connections",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminAiAssistSettingsController#storeConnection"
+  },
+  {
+    "name": "escalated.admin.settings.ai.connections.update",
+    "pattern": "/support/admin/settings/ai/connections/:id",
+    "methods": ["PUT"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminAiAssistSettingsController#updateConnection"
+  },
+  {
+    "name": "escalated.admin.settings.ai.connections.destroy",
+    "pattern": "/support/admin/settings/ai/connections/:id",
+    "methods": ["DELETE"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminAiAssistSettingsController#destroyConnection"
   },
   {
     "name": "escalated.admin.settings.email",

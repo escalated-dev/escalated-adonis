@@ -80,6 +80,9 @@ const AdminArticlesController = () => import('../src/controllers/admin_articles_
 const AdminArticleCategoriesController = () =>
   import('../src/controllers/admin_article_categories_controller.js')
 const TicketSubjectsController = () => import('../src/controllers/ticket_subjects_controller.js')
+const AgentAiAssistController = () => import('../src/controllers/agent_ai_assist_controller.js')
+const AdminAiAssistSettingsController = () =>
+  import('../src/controllers/admin_ai_assist_settings_controller.js')
 
 // Lazy-load controllers (core — non-UI)
 const InboundEmailController = () => import('../src/controllers/inbound_email_controller.js')
@@ -415,6 +418,11 @@ async function registerUiRoutes(config: any) {
         .post('/tickets/bulk', [BulkActionsController, 'handle'])
         .as('escalated.agent.tickets.bulk')
 
+      // AI assist rewrite of composer text (docs/ai-assist.md). 404 while off.
+      router
+        .post('/ai/rewrite', [AgentAiAssistController, 'rewrite'])
+        .as('escalated.agent.ai.rewrite')
+
       // Saved Views
       router.get('/views', [SavedViewsController, 'index']).as('escalated.agent.views.index')
       router.post('/views', [SavedViewsController, 'store']).as('escalated.agent.views.store')
@@ -491,6 +499,13 @@ async function registerUiRoutes(config: any) {
           router
             .post('/tickets/:ticket/split', [AgentTicketsController, 'split'])
             .as('escalated.agent.tickets.split')
+          // AI assist (docs/ai-assist.md). 404 while off.
+          router
+            .post('/tickets/:ticket/ai/suggest-reply', [AgentAiAssistController, 'suggestReply'])
+            .as('escalated.agent.tickets.ai.suggest-reply')
+          router
+            .post('/tickets/:ticket/ai/summarize', [AgentAiAssistController, 'summarize'])
+            .as('escalated.agent.tickets.ai.summarize')
         })
         .use([middleware.resolveTicket()])
     })
@@ -772,6 +787,38 @@ async function registerUiRoutes(config: any) {
       router
         .post('/settings/data-retention', [AdminDataRetentionController, 'update'])
         .as('escalated.admin.settings.data-retention.update')
+
+      // AI assist (docs/ai-assist.md). The page stays reachable while the
+      // feature is off, so an admin can set it up and turn it on.
+      router
+        .get('/settings/ai', [AdminAiAssistSettingsController, 'index'])
+        .as('escalated.admin.settings.ai')
+      router
+        .post('/settings/ai', [AdminAiAssistSettingsController, 'update'])
+        .as('escalated.admin.settings.ai.update')
+      router
+        .get('/settings/ai/usage', [AdminAiAssistSettingsController, 'usage'])
+        .as('escalated.admin.settings.ai.usage')
+      router
+        .post('/settings/ai/test', [AdminAiAssistSettingsController, 'test'])
+        .as('escalated.admin.settings.ai.test')
+      router
+        .post('/settings/ai/models', [AdminAiAssistSettingsController, 'models'])
+        .as('escalated.admin.settings.ai.models')
+      router
+        .post('/settings/ai/connections', [AdminAiAssistSettingsController, 'storeConnection'])
+        .as('escalated.admin.settings.ai.connections.store')
+      router
+        .put('/settings/ai/connections/:id', [AdminAiAssistSettingsController, 'updateConnection'])
+        .where('id', /^\d+$/)
+        .as('escalated.admin.settings.ai.connections.update')
+      router
+        .delete('/settings/ai/connections/:id', [
+          AdminAiAssistSettingsController,
+          'destroyConnection',
+        ])
+        .where('id', /^\d+$/)
+        .as('escalated.admin.settings.ai.connections.destroy')
 
       // Email channel addresses
       router
