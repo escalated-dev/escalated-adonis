@@ -490,6 +490,9 @@ const escalatedConfig: EscalatedConfig = {
     ses: {
       region: 'us-east-1',
       topicArn: undefined,
+      // Every SES webhook request must carry a valid Amazon SNS signature.
+      // Setting this to false skips the check (not recommended).
+      verifySignature: process.env.ESCALATED_SES_VERIFY_SIGNATURE !== 'false',
     },
     imap: {
       host: undefined,

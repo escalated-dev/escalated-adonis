@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Upgrading
+- **SES inbound mail is now signature-checked.** Every request to `{prefix}/inbound/ses` must carry a valid Amazon SNS signature, so the server needs outbound HTTPS to `sns.<region>.amazonaws.com` to fetch the signing certificate (and to confirm a subscription). Requests that are not signed by AWS, such as hand-made test posts, now get 403. To keep the old behaviour while you sort out outbound access, set `inboundEmail.ses.verifySignature: false` (or `ESCALATED_SES_VERIFY_SIGNATURE=false` with the config stub); this is not recommended. Mailgun and Postmark are unchanged.
+
+### Security
+- **SES inbound webhook verifies Amazon SNS signatures.** It checked only the topic ARN and the host of `SigningCertURL`, so anyone who knew the endpoint and the topic ARN could post forged inbound mail, with forged SPF, DKIM and DMARC verdicts. Every SNS message (notification, subscription and unsubscribe confirmation) is now verified against the certificate at its `SigningCertURL` (SignatureVersion 1 and 2), which must be an https `sns.<region>.amazonaws.com` URL. Certificates are cached in memory per URL. Anything that does not verify gets 403 before it is logged, as in escalated-laravel. New config key `inboundEmail.ses.verifySignature` (default true). See docs/inbound-email.md, "Amazon SES".
+
+### Fixed
+- **SES subscriptions are confirmed:** a verified `SubscriptionConfirmation` now visits its `SubscribeURL` (Amazon SNS URLs only), as escalated-laravel does, so the topic subscription no longer has to be confirmed by hand. A verified `UnsubscribeConfirmation` is logged instead of failing with 500.
+- **SES requests posted as `text/plain`:** SNS sends its JSON with `Content-Type: text/plain`, which the body parser leaves unparsed; the webhook now reads the raw body, so SES delivery works without a body parser change.
+- **Mailgun signature check:** it called `require('node:crypto')`, which does not exist in this ES module package, so every Mailgun webhook failed with 500. The check now imports `node:crypto`.
+
 ### Changed
 - **Dependencies:** openid-client ^6.9.1 and jose ^6.2.19 (#246, #242).
 - **Dev dependencies:** @escalated-dev/escalated 0.12.13 (exact pin), prettier ^3.10.2, better-sqlite3 ^13.2.0 (#243, #245, #244), plus @adonisjs/core ^7.7.2, @adonisjs/lucid ^22.5.1, @adonisjs/auth ^10.1.1, @adonisjs/inertia ^5.0.6, @adonisjs/mail ^10.4.1, @adonisjs/session ^8.4.0, @adonisjs/transmit ^3.0.3, @adonisjs/vite ^6.0.5, eslint ^10.16.0 and mysql2 ^3.26.1. The lockfile's transitive dependencies are refreshed within their ranges, which clears the `npm audit` findings (cross-spawn, minimatch, vite). TypeScript 7 stays deferred (`@adonisjs/assembler` peers TypeScript 5 or 6).

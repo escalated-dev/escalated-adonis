@@ -526,6 +526,12 @@ export interface EscalatedConfig {
     ses: {
       region: string
       topicArn?: string
+      /**
+       * Verify the Amazon SNS signature of every SES webhook request against
+       * the certificate AWS publishes (default true). False skips the check,
+       * which lets anyone who knows the topic ARN post mail; keep it on.
+       */
+      verifySignature?: boolean
     }
     imap: {
       host?: string
