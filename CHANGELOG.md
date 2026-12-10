@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Upgrading
+- Run `node ace migration:run`: migration 0076 adds `escalated_ai_connections` and `escalated_ai_requests`. Nothing else changes until an admin turns AI assist on.
+
+### Added
+- **AI assist** (docs/ai-assist.md), off by default: Suggest reply and Summarize on the agent ticket page and Rewrite in the composer, through a provider connection an admin adds under Admin > Settings > AI assist (`openai_compatible` or `anthropic`, bring your own key). Keys are encrypted with the app key and never sent back to the browser, and a saved key is never sent to a different server without being typed again. Ticket text goes to the model as data inside a fenced block, the model gets no tools, and nothing is sent to a customer without the agent. Per-agent rate limit, a usage log without the text (the text only with `ai_log_content`, encrypted), and the agent ticket page's new `ai` prop. While it is off the routes answer 404 and nothing is sent anywhere. The settings page needs the frontend release that ships `Escalated/Admin/Settings/AiAssist` (escalated-dev/escalated#281); until then it is listed in `PENDING_FRONTEND_RELEASE` in `tests/page_name_parity.test.js`.
+
 ### Changed
 - **Dependencies:** openid-client ^6.9.1 and jose ^6.2.19 (#246, #242).
 - **Dev dependencies:** @escalated-dev/escalated 0.12.13 (exact pin), prettier ^3.10.2, better-sqlite3 ^13.2.0 (#243, #245, #244), plus @adonisjs/core ^7.7.2, @adonisjs/lucid ^22.5.1, @adonisjs/auth ^10.1.1, @adonisjs/inertia ^5.0.6, @adonisjs/mail ^10.4.1, @adonisjs/session ^8.4.0, @adonisjs/transmit ^3.0.3, @adonisjs/vite ^6.0.5, eslint ^10.16.0 and mysql2 ^3.26.1. The lockfile's transitive dependencies are refreshed within their ranges, which clears the `npm audit` findings (cross-spawn, minimatch, vite). TypeScript 7 stays deferred (`@adonisjs/assembler` peers TypeScript 5 or 6).
