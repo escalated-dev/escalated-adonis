@@ -158,47 +158,38 @@ test.group('Ticket notification email', (group) => {
 
   // ---- New ticket ----------------------------------------------------------
 
-  test('a new ticket without a department goes to the requester and every agent', async ({
-    assert,
-  }) => {
+  test('an unassigned new ticket emails the requester and no agent', async ({ assert }) => {
     await enable({ agents: true, requesters: true })
 
     const ticket = await openTicket()
     const mails = take()
 
-    assert.deepEqual(emails(mails), [
-      'user1@example.test',
-      'user2@example.test',
-      'user3@example.test',
-    ])
-    for (const mail of mails) {
-      assert.equal(mail.kind, 'new_ticket')
-      assert.equal(mail.subject, `[${ticket.reference}] New Ticket: Printer on fire`)
-      assert.include(mail.text, 'Smoke is coming out of the tray.')
-    }
-    const requester = mails.find((mail) => mail.to.email === 'user3@example.test')!
+    assert.deepEqual(emails(mails), ['user3@example.test'])
+    const [requester] = mails
+    assert.equal(requester.kind, 'new_ticket')
+    assert.equal(requester.subject, `[${ticket.reference}] New Ticket: Printer on fire`)
+    assert.include(requester.text, 'Smoke is coming out of the tray.')
     assert.isTrue(requester.to.isRequester)
     assert.isFalse(requester.to.isAgent)
     assert.equal(requester.to.userId, CUSTOMER.id)
     assert.include(requester.text, `https://help.example.com/support/${ticket.reference}`)
-    const agent = mails.find((mail) => mail.to.email === 'user2@example.test')!
-    assert.isTrue(agent.to.isAgent)
-    assert.isFalse(agent.to.isRequester)
-    assert.equal(agent.to.userId, AGENT.id)
-    assert.include(agent.text, `https://help.example.com/support/agent/tickets/${ticket.reference}`)
   })
 
-  test("a new ticket in a department goes to that department's agents", async ({ assert }) => {
+  test("an unassigned new ticket in a department emails none of the department's agents", async ({
+    assert,
+  }) => {
     await enable({ agents: true })
     const hardware = await department([AGENT.id])
 
     await openTicket({ departmentId: hardware.id })
 
-    assert.deepEqual(emails(take()), ['user2@example.test'])
+    assert.lengthOf(take(), 0)
   })
 
-  test('an assigned new ticket goes to its assignee only', async ({ assert }) => {
-    await enable({ agents: true })
+  test('a new ticket that starts assigned emails the requester and the assignee', async ({
+    assert,
+  }) => {
+    await enable({ agents: true, requesters: true })
     const { default: Ticket } = await import('../../src/models/ticket.js')
     const { default: TicketMailNotifier } =
       await import('../../src/services/ticket_mail_notifier.js')
@@ -219,7 +210,13 @@ test.group('Ticket notification email', (group) => {
 
     const mails = await new TicketMailNotifier().ticketCreated({ ticket })
 
-    assert.deepEqual(emails(mails), ['user2@example.test'])
+    assert.deepEqual(emails(mails), ['user2@example.test', 'user3@example.test'])
+    const agent = mails.find((mail) => mail.to.email === 'user2@example.test')!
+    assert.equal(agent.kind, 'new_ticket')
+    assert.isTrue(agent.to.isAgent)
+    assert.isFalse(agent.to.isRequester)
+    assert.equal(agent.to.userId, AGENT.id)
+    assert.include(agent.text, `https://help.example.com/support/agent/tickets/${ticket.reference}`)
   })
 
   test("a guest's ticket emails the guest address", async ({ assert }) => {
@@ -339,10 +336,10 @@ test.group('Ticket notification email', (group) => {
     }
   })
 
-  test("a customer's reply on an unassigned ticket goes to the new-ticket agents", async ({
+  test("a customer's reply on an unassigned ticket emails only its followers", async ({
     assert,
   }) => {
-    await enable({ agents: true })
+    await enable({ agents: true, requesters: true })
     const { tickets } = await services()
     const hardware = await department([AGENT.id])
     const ticket = await openTicket({ departmentId: hardware.id })
@@ -350,8 +347,12 @@ test.group('Ticket notification email', (group) => {
 
     await tickets.reply(ticket, CUSTOMER as any, 'Any news?')
     await settle()
+    assert.lengthOf(take(), 0, 'no follower: nobody is emailed')
 
-    assert.deepEqual(emails(take()), ['user2@example.test'])
+    await ticket.follow(ADMIN.id)
+    await tickets.reply(ticket, CUSTOMER as any, 'Hello?')
+    await settle()
+    assert.deepEqual(emails(take()), ['user1@example.test'])
   })
 
   test('an internal note is never emailed', async ({ assert }) => {
@@ -436,10 +437,18 @@ test.group('Ticket notification email', (group) => {
       if (attempted.length === 1) throw new Error('mailbox full')
     }
 
-    await openTicket()
+    const { tickets, assignments } = await services()
+    const ticket = await openTicket()
+    await assignments.assign(ticket, AGENT.id, ADMIN as any)
+    await ticket.follow(ADMIN.id)
+    await settle()
+    attempted.length = 0
 
-    assert.lengthOf(attempted, 3)
-    assert.lengthOf(new Set(attempted), 3)
+    await tickets.reply(ticket, CUSTOMER as any, 'Still smoking.')
+    await settle()
+
+    assert.lengthOf(attempted, 2)
+    assert.lengthOf(new Set(attempted), 2)
   })
 
   test('a ticket email fills an @adonisjs/mail message', async ({ assert }) => {

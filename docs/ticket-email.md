@@ -17,12 +17,13 @@ Mail goes through the host's default `@adonisjs/mail` mailer, so configure `conf
 
 | Event | Requesters (`notify_requesters_by_email`) | Agents (`notify_agents_by_email`) |
 |---|---|---|
-| Ticket created | the requester | the assignee; if unassigned, the agents of the ticket's department, or every agent and admin when it has no department |
+| Ticket created | the requester | the assignee, when the ticket starts assigned |
 | Public reply by an agent or the system | the requester | the assignee (unless they wrote it) and followers |
-| Public reply by the customer | nobody | the assignee, or if unassigned the same agents as a new ticket, and followers |
+| Public reply by the customer | nobody | the assignee and followers (on an unassigned ticket, followers only) |
 | Ticket assigned | nobody | the new assignee, unless they assigned it to themselves |
 | Status changed | the requester | followers |
 
+- These are escalated-laravel's recipients, kept the same in every backend. An unassigned ticket emails no agent until someone is assigned or follows it.
 - The requester is the guest email for a guest ticket, otherwise the requester user's email.
 - The person who caused the change is not emailed about it, and an agent is only emailed about a ticket they can see (`visibility`).
 - Internal notes are never emailed. Live chat tickets are not emailed while the chat is open.

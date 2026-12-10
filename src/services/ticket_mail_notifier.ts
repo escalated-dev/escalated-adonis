@@ -3,7 +3,6 @@ import type { UserId } from '../helpers/user_id_column.js'
 import EscalatedSetting from '../models/escalated_setting.js'
 import type Reply from '../models/reply.js'
 import type Ticket from '../models/ticket.js'
-import { staffUsers } from '../support/assignable_agents.js'
 import { guestRoutesEnabled } from '../support/optional_routes.js'
 import { passesStaffGate } from '../support/staff_gates.js'
 import {
@@ -29,12 +28,12 @@ import EmailThreadingService, {
 | Emails agents and requesters about ticket activity, after
 | escalated-laravel's notifications and Send*Notification listeners:
 |
-|   ticket created     the requester; the assignee, or when unassigned the
-|                      department's agents (all agents without a department)
+|   ticket created     the requester, and the assignee when the ticket
+|                      starts assigned
 |   public reply       an agent's or the system's reply goes to the
 |                      requester; any reply goes to the assignee (unless they
-|                      wrote it), a customer's reply on an unassigned ticket
-|                      to the agents a new ticket goes to, and to followers
+|                      wrote it) and to followers. A ticket nobody holds
+|                      emails only its followers.
 |   ticket assigned    the new assignee (not when they assigned themselves)
 |   status changed     the requester, and followers
 |
@@ -229,23 +228,6 @@ async function staffRecipient(userId: UserId, ticket: Ticket): Promise<MailRecip
   }
 }
 
-/**
- * The agents a ticket nobody holds goes to: its department's agents, or every
- * agent and admin who can see it when it has no department.
- */
-async function unassignedAudience(ticket: Ticket): Promise<UserId[]> {
-  if (present(ticket.departmentId)) {
-    const db = await escalatedDb()
-    const rows = await db
-      .from('escalated_department_agent')
-      .where('department_id', ticket.departmentId)
-      .select('agent_id')
-    return rows.map((row: any) => row.agent_id as UserId)
-  }
-  const staff = await staffUsers()
-  return staff.map((user) => user.id)
-}
-
 /** The followers of a ticket, minus the ids given. */
 async function followerIds(ticket: Ticket, exclude: unknown[]): Promise<UserId[]> {
   const db = await escalatedDb()
@@ -423,11 +405,8 @@ export default class TicketMailNotifier {
 
     const list = new RecipientList()
     if (requesters) list.add(await requesterRecipient(ticket), 'requester')
-    if (agents) {
-      const audience = present(ticket.assignedTo)
-        ? [ticket.assignedTo]
-        : await unassignedAudience(ticket)
-      await list.addStaff(audience, ticket, [await requesterUserId(ticket)])
+    if (agents && present(ticket.assignedTo)) {
+      await list.addStaff([ticket.assignedTo], ticket, [await requesterUserId(ticket)])
     }
 
     const mails: TicketMail[] = []
@@ -468,8 +447,6 @@ export default class TicketMailNotifier {
     if (agents) {
       if (present(ticket.assignedTo)) {
         await list.addStaff([ticket.assignedTo], ticket, [author])
-      } else if (fromCustomer) {
-        await list.addStaff(await unassignedAudience(ticket), ticket, [author, requesterId])
       }
       const followers = await followerIds(ticket, [author, requesterId, ticket.assignedTo])
       await list.addStaff(followers, ticket)
