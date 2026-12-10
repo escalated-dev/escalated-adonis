@@ -18,4 +18,4 @@ The system will:
 5. Process attachments (with blocked extension filtering)
 6. Log the inbound email for audit trail
 
-Escalated does not send ticket notification mail itself. If your notifications should thread by the signed address, set `ESCALATED_INBOUND_REPLY_SECRET` and use the same key with `EmailThreadingService.buildSignedReplyTo(ticketId, domain, secret)` as the Reply-To of the mail you send. `From` can still be forged for the requester's own address, so also have your inbound provider enforce SPF/DKIM/DMARC.
+Escalated's own ticket email ([ticket email](ticket-email.md), off by default) sets the signed address as its Reply-To when `ESCALATED_INBOUND_REPLY_SECRET` is set. If you send other notification mail yourself, use the same key with `EmailThreadingService.buildSignedReplyTo(ticketId, domain, secret)` as its Reply-To. `From` can still be forged for the requester's own address, so also have your inbound provider enforce SPF/DKIM/DMARC.
