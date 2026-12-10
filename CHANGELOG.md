@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Upgrading
+- Run `node ace migration:run`: migration 0077 adds a nullable `kind` column to `escalated_api_tokens`. Existing tokens keep working unchanged, and nothing else changes until an admin turns the MCP server on.
+
+### Added
+- **MCP server** (docs/mcp.md), off by default: agents can connect their own AI assistant (an MCP client) to work tickets as themselves through `POST {api prefix}/mcp`, a stateless Streamable HTTP endpoint with seven tools (`list_tickets`, `get_ticket`, `search_knowledge_base`, `list_canned_responses`, `add_internal_note`, `reply_to_customer`, `update_ticket`). Tools see only the tickets the agent can see, check the agent's permissions while roles and permissions is on, and write through the same services as the agent UI; replies and notes carry `metadata.source = "mcp"`. Admin > Settings > MCP server turns it on and decides whether assistants may reply to customers (off by default) and change tickets (on by default). Agents make and revoke tokens on the new "Connect an AI assistant" page; those tokens work only on the MCP endpoint. The endpoint does not need `api.enabled`. While MCP is off the endpoint and the agent page answer 404. The two pages need the frontend release that ships them (escalated-dev/escalated#280); until then they are listed in `PENDING_FRONTEND_RELEASE` in `tests/page_name_parity.test.js`.
+- The main settings page gets a `setting_pages` prop linking the MCP settings page, and agents get the shared `escalated.mcp_connect_url` while MCP is on.
+
 ### Changed
 - **Dependencies:** openid-client ^6.9.1 and jose ^6.2.19 (#246, #242).
 - **Dev dependencies:** @escalated-dev/escalated 0.12.13 (exact pin), prettier ^3.10.2, better-sqlite3 ^13.2.0 (#243, #245, #244), plus @adonisjs/core ^7.7.2, @adonisjs/lucid ^22.5.1, @adonisjs/auth ^10.1.1, @adonisjs/inertia ^5.0.6, @adonisjs/mail ^10.4.1, @adonisjs/session ^8.4.0, @adonisjs/transmit ^3.0.3, @adonisjs/vite ^6.0.5, eslint ^10.16.0 and mysql2 ^3.26.1. The lockfile's transitive dependencies are refreshed within their ranges, which clears the `npm audit` findings (cross-spawn, minimatch, vite). TypeScript 7 stays deferred (`@adonisjs/assembler` peers TypeScript 5 or 6).
