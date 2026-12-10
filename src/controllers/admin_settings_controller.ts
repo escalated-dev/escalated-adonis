@@ -9,6 +9,8 @@ import { t } from '../support/i18n.js'
 import { invalidOriginEntries, rememberWidgetOriginSetting } from '../support/widget_origins.js'
 import { isMaskedSecret, maskSecret } from '../support/secret_mask.js'
 import { schedulerStatusProp } from '../support/scheduler_health.js'
+import { requestOrigin } from '../support/mcp_settings.js'
+import { adminBasePath } from '../support/embed.js'
 
 export default class AdminSettingsController {
   async index(ctx: HttpContext) {
@@ -16,7 +18,22 @@ export default class AdminSettingsController {
       settings: await this.getSettings(),
       // Warns while the recurring jobs are not scheduled.
       scheduler: await schedulerStatusProp(),
+      // Settings that have a page of their own, linked from this one.
+      setting_pages: this.settingPages(ctx),
     })
+  }
+
+  /** Settings pages of their own, linked from the main settings page: `{key, label, description, url}`. */
+  protected settingPages(ctx: HttpContext) {
+    return [
+      {
+        key: 'mcp',
+        label: 'MCP server',
+        description:
+          'Let agents connect AI assistants such as Claude, Cursor or VS Code to work tickets as themselves.',
+        url: `${requestOrigin(ctx)}${adminBasePath()}/settings/mcp`,
+      },
+    ]
   }
 
   async update({ auth, request, response, session }: HttpContext) {

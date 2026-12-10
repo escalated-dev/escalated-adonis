@@ -66,11 +66,15 @@ export const ROUTE_PERMISSIONS: Entries = [
   ['escalated.agent.tickets.read', ['ticket.view']],
   ['escalated.agent.tickets.unread', ['ticket.view']],
   ['escalated.agent.kb.search', ['kb.view']],
+  // Your own MCP tokens (docs/mcp.md).
+  ['escalated.agent.mcp.*', []],
 
   // ---- Tickets (admin and agent panels, staff API) --------------------------
   ['escalated.agent.dashboard', ['ticket.view']],
   ['escalated.api.dashboard', ['ticket.view']],
   ['escalated.api.auth.validate', []],
+  // Each MCP tool checks the permission it needs (McpTool.permissionsFor).
+  ['escalated.api.mcp', []],
   ['escalated.api.realtime', ['ticket.view']],
   ['escalated.admin.agents.search', ['ticket.view']],
   ['escalated.api.agents', ['ticket.view']],

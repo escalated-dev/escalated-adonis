@@ -190,6 +190,18 @@ export function isOpenStatus(status: TicketStatus): boolean {
 /**
  * Configuration interface for the escalated package
  */
+/** `config.mcp`; see EscalatedConfig.mcp and docs/mcp.md. */
+export interface McpConfig {
+  /** Default false (ESCALATED_MCP_ENABLED). */
+  enabled?: boolean
+  /** Default false (ESCALATED_MCP_ALLOW_CUSTOMER_REPLIES). */
+  allowCustomerReplies?: boolean
+  /** Default true (ESCALATED_MCP_ALLOW_TICKET_UPDATES). */
+  allowTicketUpdates?: boolean
+  /** Extra browser origins allowed to call the endpoint. Default []. */
+  allowedOrigins?: string[]
+}
+
 export interface EscalatedConfig {
   visibility?: 'all' | 'department'
   accounts?: {
@@ -372,6 +384,24 @@ export interface EscalatedConfig {
     tokenExpiryDays: number | null
     prefix: string
   }
+
+  /**
+   * The MCP server (docs/mcp.md): a remote MCP endpoint at `{api.prefix}/mcp`
+   * so an agent's own AI assistant can read and work tickets as that agent,
+   * with a token the agent makes on the "Connect an AI assistant" page. It
+   * does not need `api.enabled`.
+   *
+   * `enabled`, `allowCustomerReplies` and `allowTicketUpdates` are fallbacks:
+   * the admin's choice on Admin > Settings > MCP server (`mcp_enabled`,
+   * `mcp_allow_customer_replies`, `mcp_allow_ticket_updates`) wins once saved.
+   * While it is off the endpoint and the agent page answer 404.
+   *
+   * `allowedOrigins` lists extra browser origins (`scheme://host[:port]`)
+   * allowed to call the endpoint. Requests without an Origin header (desktop
+   * and command-line clients) and from this app's own origin are always
+   * allowed.
+   */
+  mcp?: McpConfig
 
   /**
    * Per-client-IP rate limits on the unauthenticated guest endpoints: ticket

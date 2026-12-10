@@ -23,6 +23,14 @@ export default class ApiToken extends EscalatedBaseModel {
   @column({ serializeAs: null })
   declare token: string
 
+  /**
+   * What the token was made for: null for an ordinary staff API token,
+   * `mcp` for one an agent made on the "Connect an AI assistant" page, which
+   * works only on the MCP endpoint (docs/mcp.md).
+   */
+  @column()
+  declare kind: string | null
+
   @column({
     prepare: (value: any) => (value ? JSON.stringify(value) : null),
     consume: (value: any) =>
@@ -103,7 +111,8 @@ export default class ApiToken extends EscalatedBaseModel {
     user: { id: number; constructor: { name: string } },
     name: string,
     abilities: string[] = ['*'],
-    expiresAt?: DateTime | null
+    expiresAt?: DateTime | null,
+    kind: string | null = null
   ): Promise<{ token: ApiToken; plainTextToken: string }> {
     const plainText = randomBytes(32).toString('hex')
     const hashed = createHash('sha256').update(plainText).digest('hex')
@@ -115,6 +124,7 @@ export default class ApiToken extends EscalatedBaseModel {
       token: hashed,
       abilities,
       expiresAt: expiresAt ?? null,
+      ...(kind ? { kind } : {}),
     })
 
     return { token, plainTextToken: plainText }
