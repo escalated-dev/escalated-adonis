@@ -487,6 +487,37 @@ const escalatedConfig: EscalatedConfig = {
     // Signs Reply-To as reply+{id}.{hmac8}@domain. When set, inbound mail is
     // matched to a ticket only through that signed address.
     replySecret: process.env.ESCALATED_INBOUND_REPLY_SECRET ?? undefined,
+    // Agent reply by email (docs/agent-email-replies.md). While enabled, and
+    // with replySecret set, a staff member's ticket email carries a Reply-To
+    // bound to them, and their reply from their own mailbox posts on the
+    // ticket. Each key can also be changed in Admin > Settings; a saved
+    // setting wins over this config.
+    agentReplies: {
+      enabled: process.env.ESCALATED_AGENT_EMAIL_REPLIES === 'true',
+      // DMARC must pass, or SPF and DKIM must both pass aligned with the From domain.
+      requireAuthentication: process.env.ESCALATED_AGENT_EMAIL_REPLIES_REQUIRE_AUTH !== 'false',
+      // Sender domains allowed to reply, e.g. ['example.com']. Empty: any.
+      allowedDomains: [],
+      // Email the staff member when their reply is rejected (at most 3 an hour).
+      notifyOnRejection: true,
+      // Postmark and Mailgun report sender checks only through an
+      // Authentication-Results header, which the sender can also write. It
+      // counts only when its authserv-id (the name your own receiving server
+      // writes, e.g. 'mx.example.com') is listed here. SES verdicts do not
+      // need this. Comma-separated in the env variable.
+      trustedAuthservIds: (process.env.ESCALATED_AGENT_EMAIL_REPLIES_TRUSTED_AUTHSERV_IDS ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+    },
+    // What an emailed reply does to a resolved or closed ticket: 'always',
+    // 'resolved_only' or 'never'.
+    reopenOnReply: {
+      requester: 'always',
+      agent: 'never',
+    },
+    // Cut quoted history from a requester's emailed reply. An agent's is always cut.
+    stripQuotedRequesterReplies: process.env.ESCALATED_STRIP_QUOTED_REQUESTER_REPLIES === 'true',
     mailgun: {
       signingKey: undefined,
     },
