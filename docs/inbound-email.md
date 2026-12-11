@@ -2,13 +2,15 @@
 
 ## Inbound Email
 
-Enable inbound email processing by setting `inboundEmail.enabled: true` in your config. Point your email provider's webhook to:
+Enable inbound email processing by setting `inboundEmail.enabled: true` in your config, or by switching it on in Admin > Settings. Point your email provider's webhook to:
 
 ```
 POST /support/inbound/mailgun
 POST /support/inbound/postmark
 POST /support/inbound/ses
 ```
+
+The webhook reads the switch and the provider keys (Mailgun signing key, Postmark inbound token, SES topic ARN) from Admin > Settings first. A value that was never saved there, or was saved empty, comes from `config.inboundEmail`. The settings page shows the values the webhook uses. While inbound email is off the webhook answers 404.
 
 The system will:
 1. Parse incoming email from the adapter's format

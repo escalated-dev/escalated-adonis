@@ -1,8 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { HttpContext } from '@adonisjs/core/http'
-import EscalatedSetting from '../models/escalated_setting.js'
 import InboundEmailService from '../services/inbound_email_service.js'
 import { getConfig } from '../helpers/config.js'
+import {
+  inboundEmailEnabled,
+  mailgunSigningKey,
+  postmarkInboundToken,
+  sesTopicArn,
+} from '../support/inbound_email_settings.js'
 import type { InboundMessage } from '../types.js'
 import { t } from '../support/i18n.js'
 import { confirmSnsSubscription, isSnsUrl, verifySnsSignature } from '../support/sns_signature.js'
@@ -21,14 +26,8 @@ export default class InboundEmailController {
    * POST /support/inbound/:adapter — Handle inbound email webhook
    */
   async webhook({ params, request, response }: HttpContext) {
-    const config = getConfig()
-
-    // Verify inbound email is enabled
-    const enabled = await EscalatedSetting.getBool(
-      'inbound_email_enabled',
-      config.inboundEmail?.enabled ?? false
-    )
-    if (!enabled) {
+    // Verify inbound email is enabled (the saved setting, else config)
+    if (!(await inboundEmailEnabled())) {
       return response.notFound({ error: t('inbound.disabled') })
     }
 
@@ -54,14 +53,13 @@ export default class InboundEmailController {
   }
 
   /**
-   * Verify the inbound email request based on adapter.
+   * Verify the inbound email request based on adapter. The keys are the ones
+   * saved in Admin > Settings, else `config.inboundEmail`.
    */
   protected async verifyRequest(adapter: string, request: any): Promise<boolean> {
-    const config = getConfig()
-
     switch (adapter) {
       case 'mailgun': {
-        const signingKey = config.inboundEmail?.mailgun?.signingKey
+        const signingKey = await mailgunSigningKey()
         if (!signingKey) {
           console.warn(
             '[Escalated] Mailgun signing key not configured — rejecting inbound webhook.'
@@ -93,7 +91,7 @@ export default class InboundEmailController {
       }
 
       case 'postmark': {
-        const postmarkToken = config.inboundEmail?.postmark?.token
+        const postmarkToken = await postmarkInboundToken()
         if (!postmarkToken) {
           console.warn(
             '[Escalated] Postmark inbound token not configured — rejecting inbound webhook.'
@@ -114,7 +112,7 @@ export default class InboundEmailController {
       }
 
       case 'ses': {
-        const topicArn = config.inboundEmail?.ses?.topicArn
+        const topicArn = await sesTopicArn()
         if (!topicArn) {
           console.warn('[Escalated] SES Topic ARN not configured — rejecting inbound webhook.')
           return false
@@ -129,7 +127,7 @@ export default class InboundEmailController {
         // Validate SNS message type
         if (!SNS_MESSAGE_TYPES.includes(body.Type)) return false
 
-        if (config.inboundEmail?.ses?.verifySignature === false) {
+        if (getConfig().inboundEmail?.ses?.verifySignature === false) {
           // Opt-out (not recommended): only the SigningCertURL host is checked,
           // as before signatures were verified, so anyone who knows the topic
           // ARN can post mail.

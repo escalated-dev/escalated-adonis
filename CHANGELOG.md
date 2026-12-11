@@ -11,7 +11,9 @@
 ### Fixed
 - **SES subscriptions are confirmed:** a verified `SubscriptionConfirmation` now visits its `SubscribeURL` (Amazon SNS URLs only), as escalated-laravel does, so the topic subscription no longer has to be confirmed by hand. A verified `UnsubscribeConfirmation` is logged instead of failing with 500.
 - **SES requests posted as `text/plain`:** SNS sends its JSON with `Content-Type: text/plain`, which the body parser leaves unparsed; the webhook now reads the raw body, so SES delivery works without a body parser change.
-- **Mailgun signature check:** it called `require('node:crypto')`, which does not exist in this ES module package, so every Mailgun webhook failed with 500. The check now imports `node:crypto`.
+- **Inbound email settings saved in Admin > Settings are used:** the inbound webhook read only `config.inboundEmail`, so a switch or provider key saved on the settings page had no effect. It now reads each value from the saved setting first and from config when none is saved (an empty saved value also falls back to config), and the settings page shows those same values. With nothing saved, behaviour is unchanged.
+- **Inbound webhook route:** `{prefix}/inbound/:adapter` is registered whatever `inboundEmail.enabled` says, so turning inbound email on in Admin > Settings works without a config change. While inbound email is off it answers 404, as before.
+- **Mailgun inbound signatures:** verification called `require()`, which does not exist in this ES module package, so every Mailgun webhook failed with a server error. It now uses the imported `node:crypto`.
 
 ### Changed
 - **Dependencies:** openid-client ^6.9.1 and jose ^6.2.19 (#246, #242).
