@@ -224,6 +224,25 @@ const escalatedConfig: EscalatedConfig = {
 
   /*
   |--------------------------------------------------------------------------
+  | AI assist
+  |--------------------------------------------------------------------------
+  |
+  | Suggest reply, Summarize and Rewrite on the agent ticket page, using a
+  | provider connection an admin adds under Admin > Settings > AI assist
+  | (bring your own key). Off by default: while it is off no AI route answers
+  | (404) and nothing is sent anywhere. Every key except `timeout` and
+  | `maxContextCharacters` is also an admin setting; a saved setting wins.
+  | See docs/ai-assist.md.
+  |
+  */
+  ai: {
+    enabled: process.env.ESCALATED_AI_ENABLED === 'true',
+    timeout: Number(process.env.ESCALATED_AI_TIMEOUT ?? 60),
+    maxContextCharacters: 24000,
+  },
+
+  /*
+  |--------------------------------------------------------------------------
   | Guest Rate Limit
   |--------------------------------------------------------------------------
   |

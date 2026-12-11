@@ -25,6 +25,7 @@ import emitter from '@adonisjs/core/services/emitter'
 import { ESCALATED_EVENTS } from '../events/index.js'
 import { assignableAgents, ticketAssignee } from '../support/assignable_agents.js'
 import type { RequesterTicketSummary } from '../models/ticket.js'
+import { aiPageProp } from '../services/ai/ai_settings.js'
 
 export default class AgentTicketsController {
   protected ticketService = new TicketService()
@@ -211,6 +212,8 @@ export default class AgentTicketsController {
       custom_fields: await this.customFields.ticketValues(ticket.id),
       customActions: this.customActionsForTicket(ticket, ctx.auth.user),
       queue: inbox.queueProp(queue),
+      // AI assist (docs/ai-assist.md): null while it is off.
+      ai: await aiPageProp(),
       ...(await inbox.inboxProps(queue)),
     })
   }
