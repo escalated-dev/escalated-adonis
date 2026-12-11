@@ -209,6 +209,19 @@ export async function escalatedSharedData(ctx: any): Promise<Record<string, any>
     }
   }
 
+  // The agent's "Connect an AI assistant" page, linked from the agent rail
+  // while an admin has MCP turned on (docs/mcp.md).
+  if (user && (data.is_agent || data.is_admin) && ctx?.request) {
+    try {
+      const mcp = await import('./mcp_settings.js')
+      if ((config as any).ui?.enabled !== false && (await mcp.mcpEnabled())) {
+        data.mcp_connect_url = mcp.mcpConnectUrl(mcp.requestOrigin(ctx))
+      }
+    } catch {
+      // the settings table may not exist yet
+    }
+  }
+
   // Share guest tickets setting
   try {
     const { default: EscalatedSetting } = await import('../models/escalated_setting.js')

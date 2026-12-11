@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
 import ApiToken from '../models/api_token.js'
 import { getConfig } from '../helpers/config.js'
+import { MCP_ROUTE_NAME, MCP_TOKEN_KIND } from '../support/mcp_settings.js'
 
 /**
  * The abilities the admin screen issues API tokens with.
@@ -47,6 +48,14 @@ export default class AuthenticateApiToken {
 
     if (apiToken.isExpired()) {
       return ctx.response.unauthorized({ message: 'Token has expired.' })
+    }
+
+    // A token made on the "Connect an AI assistant" page works only on the
+    // MCP endpoint, so the assistant holding it cannot go around the admin's
+    // MCP settings through the REST API (docs/mcp.md). This package has no
+    // token self-revoke route; agents revoke these tokens on that page.
+    if (apiToken.kind === MCP_TOKEN_KIND && ctx.route?.name !== MCP_ROUTE_NAME) {
+      return ctx.response.forbidden({ message: 'This token only works with the MCP endpoint.' })
     }
 
     if (!apiToken.hasAbility(ability)) {

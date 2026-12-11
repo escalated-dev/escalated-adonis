@@ -224,6 +224,29 @@ const escalatedConfig: EscalatedConfig = {
 
   /*
   |--------------------------------------------------------------------------
+  | MCP server (connect an AI assistant)
+  |--------------------------------------------------------------------------
+  |
+  | A remote MCP endpoint at {api.prefix}/mcp so an agent's own AI assistant
+  | (Claude Code, Claude Desktop, Cursor, VS Code, ...) can read and work
+  | tickets as that agent, with a token the agent makes on the "Connect an
+  | AI assistant" page. It does not need api.enabled.
+  |
+  | These are fallbacks: an admin's choice on Admin > Settings > MCP server
+  | wins once saved. While it is off the endpoint and the agent page answer
+  | 404. `allowedOrigins` lists extra browser origins allowed to call the
+  | endpoint; clients that send no Origin are always allowed. See docs/mcp.md.
+  |
+  */
+  mcp: {
+    enabled: process.env.ESCALATED_MCP_ENABLED === 'true',
+    allowCustomerReplies: process.env.ESCALATED_MCP_ALLOW_CUSTOMER_REPLIES === 'true',
+    allowTicketUpdates: process.env.ESCALATED_MCP_ALLOW_TICKET_UPDATES !== 'false',
+    allowedOrigins: [],
+  },
+
+  /*
+  |--------------------------------------------------------------------------
   | AI assist
   |--------------------------------------------------------------------------
   |

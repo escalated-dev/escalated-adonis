@@ -299,6 +299,24 @@
     "handler": "WidgetChatController#rate"
   },
   {
+    "name": "escalated.api.mcp",
+    "pattern": "/support/api/v1/mcp",
+    "methods": ["DELETE", "GET", "POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "guardMcpEndpoint",
+      "authenticateApiToken({\"ability\":\"agent\"})",
+      "apiRateLimit",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "McpController#handle"
+  },
+  {
     "name": "escalated.api.auth.validate",
     "pattern": "/support/api/v1/auth/validate",
     "methods": ["POST"],
@@ -1183,6 +1201,60 @@
       "ticketAccess"
     ],
     "handler": "AgentPanelController#kbSearch"
+  },
+  {
+    "name": "escalated.agent.mcp.index",
+    "pattern": "/support/agent/ai-assistants",
+    "methods": ["GET", "HEAD"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AgentMcpConnectionController#index"
+  },
+  {
+    "name": "escalated.agent.mcp.tokens.store",
+    "pattern": "/support/agent/ai-assistants/tokens",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AgentMcpConnectionController#store"
+  },
+  {
+    "name": "escalated.agent.mcp.tokens.destroy",
+    "pattern": "/support/agent/ai-assistants/tokens/:id",
+    "methods": ["DELETE"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AgentMcpConnectionController#destroy"
   },
   {
     "name": "escalated.agent.notifications.index",
@@ -3028,6 +3100,42 @@
       "ticketAccess"
     ],
     "handler": "AdminDataRetentionController#update"
+  },
+  {
+    "name": "escalated.admin.settings.mcp",
+    "pattern": "/support/admin/settings/mcp",
+    "methods": ["GET", "HEAD"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminMcpSettingsController#index"
+  },
+  {
+    "name": "escalated.admin.settings.mcp.update",
+    "pattern": "/support/admin/settings/mcp",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "auth",
+      "ensureIsAdmin",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "AdminMcpSettingsController#update"
   },
   {
     "name": "escalated.admin.settings.ai",

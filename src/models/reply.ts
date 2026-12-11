@@ -1,10 +1,11 @@
 import { type DateTime } from 'luxon'
-import { afterCreate, column, belongsTo, hasMany, scope } from '@adonisjs/lucid/orm'
+import { afterCreate, beforeCreate, column, belongsTo, hasMany, scope } from '@adonisjs/lucid/orm'
 import EscalatedBaseModel from './base_model.js'
 import type { BelongsTo, HasMany } from '@adonisjs/lucid/types/relations'
 import type { UserId } from '../helpers/user_id_column.js'
 import Ticket from './ticket.js'
 import Attachment from './attachment.js'
+import { takeReplySource } from '../support/reply_source.js'
 
 export default class Reply extends EscalatedBaseModel {
   static table = 'escalated_replies'
@@ -39,6 +40,15 @@ export default class Reply extends EscalatedBaseModel {
       value ? (typeof value === 'string' ? JSON.parse(value) : value) : null,
   })
   declare metadata: Record<string, any> | null
+
+  /** `metadata.source` for a reply made inside withReplySource() (support/reply_source.ts). */
+  @beforeCreate()
+  static stampSource(reply: Reply) {
+    const source = takeReplySource()
+    if (source) {
+      reply.metadata = { ...(reply.metadata ?? {}), source }
+    }
+  }
 
   /** A customer-side public reply or chat message is unread activity for agents. */
   @afterCreate()

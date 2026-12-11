@@ -54,6 +54,9 @@ const KNOWN_BLANK = []
  * listed page ships, so the entry is removed with the bump.
  */
 const PENDING_FRONTEND_RELEASE = [
+  // MCP server pages (escalated-dev/escalated#280).
+  'Escalated/Admin/Settings/Mcp',
+  'Escalated/Agent/ConnectAiAssistant',
   // AI assist settings (escalated-dev/escalated#281).
   'Escalated/Admin/Settings/AiAssist',
 ]
