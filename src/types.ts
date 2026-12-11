@@ -319,6 +319,27 @@ export interface EscalatedConfig {
     channels: string[]
     webhookUrl?: string
     webhookSecret?: string
+    /**
+     * Email agents about ticket activity (default false). The
+     * `notify_agents_by_email` setting (Admin > Settings > Email) wins once
+     * saved. See docs/ticket-email.md.
+     */
+    notifyAgentsByEmail?: boolean
+    /**
+     * Email requesters about ticket activity (default false). The
+     * `notify_requesters_by_email` setting wins once saved.
+     */
+    notifyRequestersByEmail?: boolean
+    /**
+     * Domain of the ticket emails' Message-IDs and signed Reply-To
+     * (ESCALATED_EMAIL_DOMAIN). Unset: the host of `appUrl`.
+     */
+    mailDomain?: string
+    /**
+     * Delivers one ticket email. Defaults to `@adonisjs/mail`'s default
+     * mailer; hosts may route it through their own.
+     */
+    sendMail?: import('./services/ticket_mail_notifier.js').TicketMailSender
   }
 
   storage: {
@@ -469,6 +490,17 @@ export interface EscalatedConfig {
   }
 
   /**
+   * AI assist (docs/ai-assist.md): Suggest reply, Summarize and Rewrite on the
+   * agent ticket page, through a provider connection an admin adds under
+   * Admin > Settings > AI assist. Off by default.
+   *
+   * Every key except `timeout` and `maxContextCharacters` is also an admin
+   * setting (`ai_enabled`, `ai_feature_summarize`, ...). A value saved in the
+   * admin wins; these are the fallbacks until one is saved.
+   */
+  ai?: AiAssistConfig
+
+  /**
    * Host-app authentication callbacks for the general JSON API auth endpoints
    * (login/register/refresh/profile/logout) consumed by the Flutter app.
    * Escalated owns no credentials or sessions, so it ships no password hasher.
@@ -556,6 +588,12 @@ export interface EscalatedConfig {
     ses: {
       region: string
       topicArn?: string
+      /**
+       * Verify the Amazon SNS signature of every SES webhook request against
+       * the certificate AWS publishes (default true). False skips the check,
+       * which lets anyone who knows the topic ARN post mail; keep it on.
+       */
+      verifySignature?: boolean
     }
     imap: {
       host?: string
@@ -566,6 +604,36 @@ export interface EscalatedConfig {
       mailbox: string
     }
   }
+}
+
+/**
+ * `config.ai` (docs/ai-assist.md). The admin settings with the same names
+ * (`ai_enabled`, `ai_requests_per_minute`, ...) win once saved.
+ */
+export interface AiAssistConfig {
+  /** Master switch. Default false (ESCALATED_AI_ENABLED). */
+  enabled?: boolean
+  /** The connection every feature uses; null means the oldest active one. */
+  defaultConnectionId?: number | null
+  featureSuggestReply?: boolean
+  featureSummarize?: boolean
+  featureRewrite?: boolean
+  /** Added to every prompt: tone, company facts, sign-off rules. */
+  instructions?: string
+  includeInternalNotes?: boolean
+  includeCustomerEmail?: boolean
+  /** Up to 3 matching published articles in the suggest-reply context. */
+  knowledgeBase?: boolean
+  maxOutputTokens?: number
+  temperature?: number
+  /** Per agent. */
+  requestsPerMinute?: number
+  /** Keep the prompt and answer of each request in the usage log, encrypted. */
+  logContent?: boolean
+  /** Seconds to wait for the provider. Config only; default 60 (ESCALATED_AI_TIMEOUT). */
+  timeout?: number
+  /** Ticket text sent to the provider; oldest messages go first. Config only; default 24000. */
+  maxContextCharacters?: number
 }
 
 /**

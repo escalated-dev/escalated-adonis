@@ -151,6 +151,9 @@ export default class EscalatedProvider {
     // The agents' in-app notifications (ADR 2026-11-05-agent-panel-data)
     await this.wireAgentNotifications()
 
+    // Ticket email to agents and requesters (off unless switched on)
+    await this.wireTicketMail()
+
     // Every login (and logout) has to pass the two-factor challenge afresh
     await this.forgetTwoFactorPassOnLogin()
 
@@ -372,6 +375,23 @@ export default class EscalatedProvider {
   }
 
   /**
+   * Email agents and requesters about ticket activity (new tickets, replies,
+   * assignment, status changes). Each kind is off until switched on in
+   * Admin > Settings > Email or config. A failure never breaks the change that
+   * emitted the event.
+   */
+  protected async wireTicketMail() {
+    try {
+      const emitter = await this.app.container.make('emitter')
+      const { ESCALATED_EVENTS } = await import('../src/events/index.js')
+      const { wireTicketMail } = await import('../src/services/ticket_mail_notifier.js')
+      wireTicketMail(emitter, ESCALATED_EVENTS as unknown as Record<string, string>)
+    } catch (error) {
+      console.warn('[Escalated] could not subscribe to package events:', (error as Error).message)
+    }
+  }
+
+  /**
    * Subscribe the workflow engine to the package events that trigger workflows.
    * Nothing else calls the engine: without this a saved workflow never runs.
    * The engine contains its own failures, so a workflow never breaks the ticket
@@ -510,6 +530,10 @@ export default class EscalatedProvider {
    * Shutdown hook
    */
   async shutdown() {
+    // Let ticket email in flight finish before the database closes
+    const { stopTicketMail } = await import('../src/services/ticket_mail_notifier.js')
+    await stopTicketMail()
+
     // Shut down the in-process SDK plugin bridge (calls onDeactivate on each plugin)
     if (this.pluginBridge) {
       await this.pluginBridge.shutdown()

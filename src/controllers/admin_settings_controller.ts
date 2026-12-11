@@ -2,7 +2,6 @@ import type { HttpContext } from '@adonisjs/core/http'
 import EscalatedSetting from '../models/escalated_setting.js'
 import AuditService from '../services/audit_service.js'
 import { AUDIT_ACTIONS } from '../support/audit_events.js'
-import { getConfig } from '../helpers/config.js'
 import { configuredRequired } from '../support/two_factor.js'
 import { getRenderer } from '../rendering/renderer.js'
 import { t } from '../support/i18n.js'
@@ -11,6 +10,7 @@ import { isMaskedSecret, maskSecret } from '../support/secret_mask.js'
 import { schedulerStatusProp } from '../support/scheduler_health.js'
 import { requestOrigin } from '../support/mcp_settings.js'
 import { adminBasePath } from '../support/embed.js'
+import { inboundEmailSettings } from '../support/inbound_email_settings.js'
 
 export default class AdminSettingsController {
   async index(ctx: HttpContext) {
@@ -112,7 +112,7 @@ export default class AdminSettingsController {
   }
 
   protected async getSettings(): Promise<Record<string, any>> {
-    const config = getConfig()
+    const inbound = await inboundEmailSettings()
 
     return {
       guest_tickets_enabled: await EscalatedSetting.getBool('guest_tickets_enabled', true),
@@ -133,55 +133,20 @@ export default class AdminSettingsController {
         'two_factor_required',
         configuredRequired()
       ),
-      inbound_email_enabled: await EscalatedSetting.getBool(
-        'inbound_email_enabled',
-        config.inboundEmail?.enabled ?? false
-      ),
-      inbound_email_adapter: await EscalatedSetting.get(
-        'inbound_email_adapter',
-        config.inboundEmail?.adapter ?? 'mailgun'
-      ),
-      inbound_email_address: await EscalatedSetting.get(
-        'inbound_email_address',
-        config.inboundEmail?.address ?? ''
-      ),
-      mailgun_signing_key: this.maskSecret(
-        await EscalatedSetting.get(
-          'mailgun_signing_key',
-          config.inboundEmail?.mailgun?.signingKey ?? ''
-        )
-      ),
-      postmark_inbound_token: this.maskSecret(
-        await EscalatedSetting.get(
-          'postmark_inbound_token',
-          config.inboundEmail?.postmark?.token ?? ''
-        )
-      ),
-      ses_region: await EscalatedSetting.get(
-        'ses_region',
-        config.inboundEmail?.ses?.region ?? 'us-east-1'
-      ),
-      ses_topic_arn: await EscalatedSetting.get(
-        'ses_topic_arn',
-        config.inboundEmail?.ses?.topicArn ?? ''
-      ),
-      imap_host: await EscalatedSetting.get('imap_host', config.inboundEmail?.imap?.host ?? ''),
-      imap_port: await EscalatedSetting.getInt('imap_port', config.inboundEmail?.imap?.port ?? 993),
-      imap_encryption: await EscalatedSetting.get(
-        'imap_encryption',
-        config.inboundEmail?.imap?.encryption ?? 'ssl'
-      ),
-      imap_username: await EscalatedSetting.get(
-        'imap_username',
-        config.inboundEmail?.imap?.username ?? ''
-      ),
-      imap_password: this.maskSecret(
-        await EscalatedSetting.get('imap_password', config.inboundEmail?.imap?.password ?? '')
-      ),
-      imap_mailbox: await EscalatedSetting.get(
-        'imap_mailbox',
-        config.inboundEmail?.imap?.mailbox ?? 'INBOX'
-      ),
+      // Read as the inbound webhook reads them: saved value first, config as fallback.
+      inbound_email_enabled: inbound.enabled,
+      inbound_email_adapter: inbound.adapter,
+      inbound_email_address: inbound.address,
+      mailgun_signing_key: this.maskSecret(inbound.mailgunSigningKey),
+      postmark_inbound_token: this.maskSecret(inbound.postmarkInboundToken),
+      ses_region: inbound.sesRegion,
+      ses_topic_arn: inbound.sesTopicArn,
+      imap_host: inbound.imapHost,
+      imap_port: inbound.imapPort,
+      imap_encryption: inbound.imapEncryption,
+      imap_username: inbound.imapUsername,
+      imap_password: this.maskSecret(inbound.imapPassword),
+      imap_mailbox: inbound.imapMailbox,
     }
   }
 

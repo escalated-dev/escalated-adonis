@@ -200,6 +200,12 @@ const escalatedConfig: EscalatedConfig = {
     channels: ['mail', 'database'],
     webhookUrl: undefined,
     webhookSecret: undefined,
+    // Ticket email (docs/ticket-email.md). Off by default; the switches in
+    // Admin > Settings > Email win once saved.
+    notifyAgentsByEmail: process.env.ESCALATED_NOTIFY_AGENTS_BY_EMAIL === 'true',
+    notifyRequestersByEmail: process.env.ESCALATED_NOTIFY_REQUESTERS_BY_EMAIL === 'true',
+    // Domain of Message-IDs and of the signed Reply-To. Unset: the host of appUrl.
+    mailDomain: process.env.ESCALATED_EMAIL_DOMAIN ?? undefined,
   },
 
   /*
@@ -237,6 +243,25 @@ const escalatedConfig: EscalatedConfig = {
     allowCustomerReplies: process.env.ESCALATED_MCP_ALLOW_CUSTOMER_REPLIES === 'true',
     allowTicketUpdates: process.env.ESCALATED_MCP_ALLOW_TICKET_UPDATES !== 'false',
     allowedOrigins: [],
+  },
+
+  /*
+  |--------------------------------------------------------------------------
+  | AI assist
+  |--------------------------------------------------------------------------
+  |
+  | Suggest reply, Summarize and Rewrite on the agent ticket page, using a
+  | provider connection an admin adds under Admin > Settings > AI assist
+  | (bring your own key). Off by default: while it is off no AI route answers
+  | (404) and nothing is sent anywhere. Every key except `timeout` and
+  | `maxContextCharacters` is also an admin setting; a saved setting wins.
+  | See docs/ai-assist.md.
+  |
+  */
+  ai: {
+    enabled: process.env.ESCALATED_AI_ENABLED === 'true',
+    timeout: Number(process.env.ESCALATED_AI_TIMEOUT ?? 60),
+    maxContextCharacters: 24000,
   },
 
   /*
@@ -513,6 +538,9 @@ const escalatedConfig: EscalatedConfig = {
     ses: {
       region: 'us-east-1',
       topicArn: undefined,
+      // Every SES webhook request must carry a valid Amazon SNS signature.
+      // Setting this to false skips the check (not recommended).
+      verifySignature: process.env.ESCALATED_SES_VERIFY_SIGNATURE !== 'false',
     },
     imap: {
       host: undefined,
