@@ -1,6 +1,12 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import EscalatedSetting from '../models/escalated_setting.js'
 import { getRenderer } from '../rendering/renderer.js'
+import {
+  NOTIFY_AGENTS_SETTING,
+  NOTIFY_REQUESTERS_SETTING,
+  notifyAgentsByEmail,
+  notifyRequestersByEmail,
+} from '../services/ticket_mail_notifier.js'
 
 const DKIM_STATUSES = ['verified', 'pending', 'failed', 'unknown']
 
@@ -18,18 +24,38 @@ function present(value: unknown): boolean {
   return value !== undefined && value !== null && value !== ''
 }
 
+const TRUE_VALUES = [true, 1, '1', 'true', 'on', 'yes']
+const FALSE_VALUES = [false, 0, '0', 'false', 'off', 'no', '']
+
+/** A posted switch as true/false, or undefined when it is not a switch value. */
+function switchValue(value: unknown): boolean | undefined {
+  if (TRUE_VALUES.includes(value as any)) return true
+  if (FALSE_VALUES.includes(value as any)) return false
+  return undefined
+}
+
+/** The ticket email switches: each is posted, and saved, under its setting key. */
+const SWITCHES = [NOTIFY_AGENTS_SETTING, NOTIFY_REQUESTERS_SETTING]
+
 /**
  * The support addresses of the email channel and the default reply address.
  * Mirrors escalated-laravel's `Admin\EmailSettingsController` and
  * `EmailChannelService`: two settings, `email_addresses` (a JSON list) and
  * `default_reply_address`. As there, they are stored for the admin to keep
  * track of; outbound mail does not read them, and DKIM is not checked.
+ *
+ * The page also carries the ticket email switches (`notifyAgentsByEmail`,
+ * `notifyRequestersByEmail`), saved as `notify_agents_by_email` and
+ * `notify_requesters_by_email` when the form posts them. A form that does
+ * not post them leaves them as they are.
  */
 export default class AdminEmailSettingsController {
   async index(ctx: HttpContext) {
     return getRenderer().render(ctx, 'Escalated/Admin/Settings/EmailSettings', {
       addresses: await this.addresses(),
       defaultReplyAddress: (await EscalatedSetting.get('default_reply_address', '')) ?? '',
+      notifyAgentsByEmail: await notifyAgentsByEmail(),
+      notifyRequestersByEmail: await notifyRequestersByEmail(),
     })
   }
 
@@ -77,6 +103,18 @@ export default class AdminEmailSettingsController {
       errors.default_reply_address = 'The default reply address must be a valid email address.'
     }
 
+    const switches: Array<{ setting: string; value: boolean }> = []
+    for (const setting of SWITCHES) {
+      const posted = request.input(setting)
+      if (posted === undefined || posted === null) continue
+      const value = switchValue(posted)
+      if (value === undefined) {
+        errors[setting] = `The ${setting.replace(/_/g, ' ')} field must be true or false.`
+      } else {
+        switches.push({ setting, value })
+      }
+    }
+
     if (Object.keys(errors).length > 0) {
       session.flash('errors', errors)
       return response.redirect().back()
@@ -92,6 +130,10 @@ export default class AdminEmailSettingsController {
 
     if (present(reply)) {
       await EscalatedSetting.set('default_reply_address', reply)
+    }
+
+    for (const { setting, value } of switches) {
+      await EscalatedSetting.set(setting, value ? '1' : '0')
     }
 
     session.flash('success', 'Email settings updated.')

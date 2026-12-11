@@ -132,5 +132,39 @@
       "waiting_on_customer": "Waiting on customer",
       "recently_updated": "Recently updated"
     }
+  },
+  "notifications": {
+    "mail": {
+      "view_ticket": "View ticket",
+      "reference": "Reference",
+      "subject": "Subject",
+      "priority": "Priority",
+      "new_ticket": {
+        "subject": "[:reference] New Ticket: :subject",
+        "heading": "New support ticket",
+        "intro_requester": "We have received your support request.",
+        "intro_agent": "A new support ticket has been created."
+      },
+      "ticket_reply": {
+        "subject": "Re: [:reference] :subject",
+        "heading": "New reply on :reference",
+        "intro_requester": "A new reply has been added to your support ticket.",
+        "intro_agent": "The customer has replied to ticket :reference.",
+        "intro_staff": "A new reply has been added to ticket :reference."
+      },
+      "ticket_assigned": {
+        "subject": "[:reference] Ticket Assigned to You",
+        "heading": "Ticket assigned to you",
+        "intro": "A support ticket has been assigned to you."
+      },
+      "status_changed": {
+        "subject": "[:reference] Status Updated: :status",
+        "heading": "Ticket status updated",
+        "intro": "The status of your support ticket has been updated.",
+        "intro_staff": "The status of ticket :reference has been updated.",
+        "from": "Previous status",
+        "to": "New status"
+      }
+    }
   }
 }
