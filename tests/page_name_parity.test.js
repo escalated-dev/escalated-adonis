@@ -44,6 +44,24 @@ const SHIPPED = require('@escalated-dev/escalated/pages.json').pages
 const KNOWN_BLANK = []
 
 /**
+ * Pages added here whose component is in an open frontend pull request, not in
+ * a frontend release yet. Each one renders blank until that release is out and
+ * the devDependency is bumped; the features behind them are off by default, so
+ * no install reaches the page before an admin turns the feature on.
+ *
+ * Kept apart from KNOWN_BLANK, which must never grow: these are not broken
+ * screens but screens waiting for a release. The last test fails as soon as a
+ * listed page ships, so the entry is removed with the bump.
+ */
+const PENDING_FRONTEND_RELEASE = [
+  // MCP server pages (escalated-dev/escalated#280).
+  'Escalated/Admin/Settings/Mcp',
+  'Escalated/Agent/ConnectAiAssistant',
+  // AI assist settings (escalated-dev/escalated#281).
+  'Escalated/Admin/Settings/AiAssist',
+]
+
+/**
  * Pages the frontend ships that this package does not render yet, so a page
  * cannot go missing without the list saying so. Rendering one means removing
  * it here; the last test fails if an entry is rendered or no longer shipped.
@@ -120,7 +138,12 @@ describe('page name parity', () => {
     )
 
     const missing = [...rendered.keys()]
-      .filter((name) => !SHIPPED.includes(name) && !KNOWN_BLANK.includes(name))
+      .filter(
+        (name) =>
+          !SHIPPED.includes(name) &&
+          !KNOWN_BLANK.includes(name) &&
+          !PENDING_FRONTEND_RELEASE.includes(name)
+      )
       .sort()
 
     assert.deepEqual(missing, [], explain(missing, rendered))
@@ -165,6 +188,16 @@ describe('page name parity', () => {
       stale,
       [],
       `these names are on the blank-screen exception list but no longer need to be -- remove them:\n  ${stale.join('\n  ')}`
+    )
+
+    const released = PENDING_FRONTEND_RELEASE.filter(
+      (name) => !rendered.has(name) || SHIPPED.includes(name)
+    )
+
+    assert.deepEqual(
+      released,
+      [],
+      `these names are waiting on a frontend release that has shipped, or are no longer rendered -- remove them:\n  ${released.join('\n  ')}`
     )
   })
 })

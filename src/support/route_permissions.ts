@@ -66,11 +66,18 @@ export const ROUTE_PERMISSIONS: Entries = [
   ['escalated.agent.tickets.read', ['ticket.view']],
   ['escalated.agent.tickets.unread', ['ticket.view']],
   ['escalated.agent.kb.search', ['kb.view']],
+  // Your own MCP tokens (docs/mcp.md).
+  ['escalated.agent.mcp.*', []],
+  // AI assist: any agent who can see the ticket (docs/ai-assist.md).
+  ['escalated.agent.tickets.ai.*', ['ticket.view']],
+  ['escalated.agent.ai.rewrite', ['ticket.view']],
 
   // ---- Tickets (admin and agent panels, staff API) --------------------------
   ['escalated.agent.dashboard', ['ticket.view']],
   ['escalated.api.dashboard', ['ticket.view']],
   ['escalated.api.auth.validate', []],
+  // Each MCP tool checks the permission it needs (McpTool.permissionsFor).
+  ['escalated.api.mcp', []],
   ['escalated.api.realtime', ['ticket.view']],
   ['escalated.admin.agents.search', ['ticket.view']],
   ['escalated.api.agents', ['ticket.view']],
@@ -195,6 +202,11 @@ export const ROUTE_PERMISSIONS: Entries = [
   ['escalated.admin.audit-logs.index', ['audit.view']],
 
   // ---- Settings ---------------------------------------------------------------
+  // AI assist: the page and the usage log read; everything else, including
+  // the outbound test and model list, manages (docs/ai-assist.md).
+  ['escalated.admin.settings.ai', ['settings.view']],
+  ['escalated.admin.settings.ai.usage', ['settings.view']],
+  ['escalated.admin.settings.ai.*', ['settings.manage']],
   ['escalated.admin.settings', ['settings.view']],
   ['escalated.admin.settings.update', ['settings.manage']],
   ['escalated.admin.settings.database.test', ['settings.manage']],

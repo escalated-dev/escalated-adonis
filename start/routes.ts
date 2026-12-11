@@ -80,6 +80,9 @@ const AdminArticlesController = () => import('../src/controllers/admin_articles_
 const AdminArticleCategoriesController = () =>
   import('../src/controllers/admin_article_categories_controller.js')
 const TicketSubjectsController = () => import('../src/controllers/ticket_subjects_controller.js')
+const AgentAiAssistController = () => import('../src/controllers/agent_ai_assist_controller.js')
+const AdminAiAssistSettingsController = () =>
+  import('../src/controllers/admin_ai_assist_settings_controller.js')
 
 // Lazy-load controllers (core — non-UI)
 const InboundEmailController = () => import('../src/controllers/inbound_email_controller.js')
@@ -101,6 +104,11 @@ const WidgetScriptController = () => import('../src/controllers/widget_script_co
 const ApiAuthController = () => import('../src/controllers/api/api_auth_controller.js')
 const ApiDashboardController = () => import('../src/controllers/api/api_dashboard_controller.js')
 const ApiTicketController = () => import('../src/controllers/api/api_ticket_controller.js')
+const McpController = () => import('../src/controllers/api/mcp_controller.js')
+const AgentMcpConnectionController = () =>
+  import('../src/controllers/agent_mcp_connection_controller.js')
+const AdminMcpSettingsController = () =>
+  import('../src/controllers/admin_mcp_settings_controller.js')
 const ApiResourceController = () => import('../src/controllers/api/api_resource_controller.js')
 const MobileGuestTicketsController = () =>
   import('../src/controllers/api/mobile_guest_tickets_controller.js')
@@ -187,6 +195,11 @@ function registerCoreRoutes(config: any) {
   if (widgetRoutesEnabled()) {
     registerWidgetRoutes(config)
   }
+
+  // ---- MCP server ----
+  // Registered whether or not the staff API is on; the guard answers 404
+  // until an admin turns MCP on (docs/mcp.md).
+  registerMcpRoutes(config)
 
   // ---- API Routes ----
   if ((config as any).api?.enabled) {
@@ -397,6 +410,19 @@ async function registerUiRoutes(config: any) {
         .route('/status', ['PUT', 'POST'], [AgentPanelController, 'status'])
         .as('escalated.agent.status')
       router.get('/kb/search', [AgentPanelController, 'kbSearch']).as('escalated.agent.kb.search')
+
+      // Connect an AI assistant (MCP). Every route answers 404 until an admin
+      // turns MCP on; see docs/mcp.md.
+      router
+        .get('/ai-assistants', [AgentMcpConnectionController, 'index'])
+        .as('escalated.agent.mcp.index')
+      router
+        .post('/ai-assistants/tokens', [AgentMcpConnectionController, 'store'])
+        .as('escalated.agent.mcp.tokens.store')
+      router
+        .delete('/ai-assistants/tokens/:id', [AgentMcpConnectionController, 'destroy'])
+        .where('id', /^\d+$/)
+        .as('escalated.agent.mcp.tokens.destroy')
       router
         .get('/notifications', [AgentPanelController, 'notifications'])
         .as('escalated.agent.notifications.index')
@@ -414,6 +440,11 @@ async function registerUiRoutes(config: any) {
       router
         .post('/tickets/bulk', [BulkActionsController, 'handle'])
         .as('escalated.agent.tickets.bulk')
+
+      // AI assist rewrite of composer text (docs/ai-assist.md). 404 while off.
+      router
+        .post('/ai/rewrite', [AgentAiAssistController, 'rewrite'])
+        .as('escalated.agent.ai.rewrite')
 
       // Saved Views
       router.get('/views', [SavedViewsController, 'index']).as('escalated.agent.views.index')
@@ -491,6 +522,13 @@ async function registerUiRoutes(config: any) {
           router
             .post('/tickets/:ticket/split', [AgentTicketsController, 'split'])
             .as('escalated.agent.tickets.split')
+          // AI assist (docs/ai-assist.md). 404 while off.
+          router
+            .post('/tickets/:ticket/ai/suggest-reply', [AgentAiAssistController, 'suggestReply'])
+            .as('escalated.agent.tickets.ai.suggest-reply')
+          router
+            .post('/tickets/:ticket/ai/summarize', [AgentAiAssistController, 'summarize'])
+            .as('escalated.agent.tickets.ai.summarize')
         })
         .use([middleware.resolveTicket()])
     })
@@ -772,6 +810,46 @@ async function registerUiRoutes(config: any) {
       router
         .post('/settings/data-retention', [AdminDataRetentionController, 'update'])
         .as('escalated.admin.settings.data-retention.update')
+
+      // MCP server (connect an AI assistant), docs/mcp.md
+      router
+        .get('/settings/mcp', [AdminMcpSettingsController, 'index'])
+        .as('escalated.admin.settings.mcp')
+      router
+        .post('/settings/mcp', [AdminMcpSettingsController, 'update'])
+        .as('escalated.admin.settings.mcp.update')
+
+      // AI assist (docs/ai-assist.md). The page stays reachable while the
+      // feature is off, so an admin can set it up and turn it on.
+      router
+        .get('/settings/ai', [AdminAiAssistSettingsController, 'index'])
+        .as('escalated.admin.settings.ai')
+      router
+        .post('/settings/ai', [AdminAiAssistSettingsController, 'update'])
+        .as('escalated.admin.settings.ai.update')
+      router
+        .get('/settings/ai/usage', [AdminAiAssistSettingsController, 'usage'])
+        .as('escalated.admin.settings.ai.usage')
+      router
+        .post('/settings/ai/test', [AdminAiAssistSettingsController, 'test'])
+        .as('escalated.admin.settings.ai.test')
+      router
+        .post('/settings/ai/models', [AdminAiAssistSettingsController, 'models'])
+        .as('escalated.admin.settings.ai.models')
+      router
+        .post('/settings/ai/connections', [AdminAiAssistSettingsController, 'storeConnection'])
+        .as('escalated.admin.settings.ai.connections.store')
+      router
+        .put('/settings/ai/connections/:id', [AdminAiAssistSettingsController, 'updateConnection'])
+        .where('id', /^\d+$/)
+        .as('escalated.admin.settings.ai.connections.update')
+      router
+        .delete('/settings/ai/connections/:id', [
+          AdminAiAssistSettingsController,
+          'destroyConnection',
+        ])
+        .where('id', /^\d+$/)
+        .as('escalated.admin.settings.ai.connections.destroy')
 
       // Email channel addresses
       router
@@ -1536,6 +1614,31 @@ function registerNewsletterPublicRoutes() {
  * Register REST API routes for the Escalated support ticket system.
  * These routes use Bearer token authentication and rate limiting.
  */
+/**
+ * The MCP endpoint (docs/mcp.md): the guard first (404 while off, browser
+ * origin check, Bearer challenge on 401), then the staff API's token check
+ * and rate limit. Each tool checks the permission it needs.
+ */
+export function registerMcpRoutes(config: any) {
+  const apiPrefix = config.api?.prefix ?? 'support/api/v1'
+  const middleware = escalatedMiddleware(router)
+
+  router
+    .group(() => {
+      router
+        .route('/mcp', ['GET', 'POST', 'DELETE'], [McpController, 'handle'])
+        .as('escalated.api.mcp')
+    })
+    .prefix(apiPrefix)
+    .use([
+      middleware.guardMcpEndpoint(),
+      middleware.authenticateApiToken({ ability: 'agent' }),
+      middleware.apiRateLimit(),
+      middleware.enforceRoutePermissions(),
+      middleware.ticketAccess(),
+    ])
+}
+
 export function registerApiRoutes(config: any) {
   const apiPrefix = config.api?.prefix ?? 'support/api/v1'
   const middleware = escalatedMiddleware(router)

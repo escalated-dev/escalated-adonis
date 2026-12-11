@@ -196,6 +196,18 @@ export function isOpenStatus(status: TicketStatus): boolean {
 /**
  * Configuration interface for the escalated package
  */
+/** `config.mcp`; see EscalatedConfig.mcp and docs/mcp.md. */
+export interface McpConfig {
+  /** Default false (ESCALATED_MCP_ENABLED). */
+  enabled?: boolean
+  /** Default false (ESCALATED_MCP_ALLOW_CUSTOMER_REPLIES). */
+  allowCustomerReplies?: boolean
+  /** Default true (ESCALATED_MCP_ALLOW_TICKET_UPDATES). */
+  allowTicketUpdates?: boolean
+  /** Extra browser origins allowed to call the endpoint. Default []. */
+  allowedOrigins?: string[]
+}
+
 export interface EscalatedConfig {
   visibility?: 'all' | 'department'
   accounts?: {
@@ -401,6 +413,24 @@ export interface EscalatedConfig {
   }
 
   /**
+   * The MCP server (docs/mcp.md): a remote MCP endpoint at `{api.prefix}/mcp`
+   * so an agent's own AI assistant can read and work tickets as that agent,
+   * with a token the agent makes on the "Connect an AI assistant" page. It
+   * does not need `api.enabled`.
+   *
+   * `enabled`, `allowCustomerReplies` and `allowTicketUpdates` are fallbacks:
+   * the admin's choice on Admin > Settings > MCP server (`mcp_enabled`,
+   * `mcp_allow_customer_replies`, `mcp_allow_ticket_updates`) wins once saved.
+   * While it is off the endpoint and the agent page answer 404.
+   *
+   * `allowedOrigins` lists extra browser origins (`scheme://host[:port]`)
+   * allowed to call the endpoint. Requests without an Origin header (desktop
+   * and command-line clients) and from this app's own origin are always
+   * allowed.
+   */
+  mcp?: McpConfig
+
+  /**
    * Per-client-IP rate limits on the unauthenticated guest endpoints: ticket
    * creation (`POST guest`, `POST widget/tickets`) and guest replies
    * (`POST guest/:token/reply`). A request over the limit gets 429 with
@@ -464,6 +494,17 @@ export interface EscalatedConfig {
      */
     allowPrivateUrls?: boolean
   }
+
+  /**
+   * AI assist (docs/ai-assist.md): Suggest reply, Summarize and Rewrite on the
+   * agent ticket page, through a provider connection an admin adds under
+   * Admin > Settings > AI assist. Off by default.
+   *
+   * Every key except `timeout` and `maxContextCharacters` is also an admin
+   * setting (`ai_enabled`, `ai_feature_summarize`, ...). A value saved in the
+   * admin wins; these are the fallbacks until one is saved.
+   */
+  ai?: AiAssistConfig
 
   /**
    * Host-app authentication callbacks for the general JSON API auth endpoints
@@ -603,6 +644,36 @@ export interface EscalatedConfig {
       mailbox: string
     }
   }
+}
+
+/**
+ * `config.ai` (docs/ai-assist.md). The admin settings with the same names
+ * (`ai_enabled`, `ai_requests_per_minute`, ...) win once saved.
+ */
+export interface AiAssistConfig {
+  /** Master switch. Default false (ESCALATED_AI_ENABLED). */
+  enabled?: boolean
+  /** The connection every feature uses; null means the oldest active one. */
+  defaultConnectionId?: number | null
+  featureSuggestReply?: boolean
+  featureSummarize?: boolean
+  featureRewrite?: boolean
+  /** Added to every prompt: tone, company facts, sign-off rules. */
+  instructions?: string
+  includeInternalNotes?: boolean
+  includeCustomerEmail?: boolean
+  /** Up to 3 matching published articles in the suggest-reply context. */
+  knowledgeBase?: boolean
+  maxOutputTokens?: number
+  temperature?: number
+  /** Per agent. */
+  requestsPerMinute?: number
+  /** Keep the prompt and answer of each request in the usage log, encrypted. */
+  logContent?: boolean
+  /** Seconds to wait for the provider. Config only; default 60 (ESCALATED_AI_TIMEOUT). */
+  timeout?: number
+  /** Ticket text sent to the provider; oldest messages go first. Config only; default 24000. */
+  maxContextCharacters?: number
 }
 
 /**
