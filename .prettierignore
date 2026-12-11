@@ -10,3 +10,5 @@ resources/views/newsletter_themes/
 resources/widget/
 # Verbatim copy of the shared frontend's pages.json.
 tests/integration/fixtures/escalated-pages.json
+# Email reply fixtures, kept byte for byte as mail clients wrote them.
+tests/fixtures/email-replies/

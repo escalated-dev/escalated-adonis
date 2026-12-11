@@ -85,3 +85,101 @@ export function verifyReplyTo(address: string | null | undefined, secret: string
 function sign(ticketId: number, secret: string): string {
   return createHmac('sha256', secret).update(String(ticketId)).digest('hex').slice(0, 8)
 }
+
+/*
+ * ## Agent Reply-To format (agent reply by email)
+ *   reply+{ticketId}.a{userId}.{mac16}@{domain}
+ *
+ * Given only to a staff member's copy of a ticket email. It names the ticket
+ * and the recipient, and the MAC (the first 16 hex characters of HMAC-SHA256
+ * over "{ticketId}|{userId}|agent") binds the two, so the address cannot be
+ * edited to point at another ticket or another person. The requester format
+ * above is unchanged. Same format as escalated-laravel's MessageIdUtil.
+ */
+
+/**
+ * Hex characters of HMAC-SHA256 kept in an agent Reply-To (64 bits). Long
+ * enough that guessing one is not practical, short enough that the local
+ * part stays under the 64-character limit for most ids.
+ */
+export const AGENT_MAC_LENGTH = 16
+
+/**
+ * User ids that may appear in an agent Reply-To. Anything else would not be
+ * a valid email local part, so such a user keeps the requester format.
+ */
+const AGENT_USER_ID_PATTERN = '[A-Za-z0-9-]{1,64}'
+
+const AGENT_ADDRESS = new RegExp(
+  `^reply\\+(\\d+)\\.a(${AGENT_USER_ID_PATTERN})\\.([a-f0-9]{${AGENT_MAC_LENGTH}})$`,
+  'i'
+)
+
+/**
+ * Build an agent Reply-To, `reply+{ticketId}.a{userId}.{mac16}@{domain}`, or
+ * null when the user id cannot be written into an address.
+ */
+export function buildAgentReplyTo(
+  ticketId: number,
+  userId: string | number,
+  secret: string,
+  domain: string
+): string | null {
+  const id = String(userId)
+  if (!new RegExp(`^${AGENT_USER_ID_PATTERN}$`).test(id)) return null
+  return `reply+${ticketId}.a${id}.${signAgent(ticketId, id, secret)}@${domain}`
+}
+
+/**
+ * Whether an address has the agent Reply-To shape. Says nothing about
+ * whether its MAC is valid: use {@link verifyAgentReplyTo} for that.
+ */
+export function isAgentReplyTo(address: string | null | undefined): boolean {
+  return parseAgentReplyTo(address) !== null
+}
+
+/**
+ * Verify an agent Reply-To (full address or local part). Returns
+ * `{ ticketId, userId }` when the MAC matches, `null` otherwise. The MAC is
+ * compared in constant time and case-insensitively; the user id is returned
+ * as written, since it may be a UUID or ULID whose case matters.
+ */
+export function verifyAgentReplyTo(
+  address: string | null | undefined,
+  secret: string
+): { ticketId: number; userId: string } | null {
+  if (!secret) return null
+  const parsed = parseAgentReplyTo(address)
+  if (!parsed) return null
+  const expected = Buffer.from(signAgent(parsed.ticketId, parsed.userId, secret))
+  const provided = Buffer.from(parsed.mac.toLowerCase())
+  if (expected.length !== provided.length) return null
+  return timingSafeEqual(expected, provided)
+    ? { ticketId: parsed.ticketId, userId: parsed.userId }
+    : null
+}
+
+function parseAgentReplyTo(
+  address: string | null | undefined
+): { ticketId: number; userId: string; mac: string } | null {
+  if (!address) return null
+  const at = address.lastIndexOf('@')
+  const local = at >= 0 ? address.slice(0, at) : address
+  const match = local.match(AGENT_ADDRESS)
+  if (!match) return null
+  const ticketId = Number(match[1])
+  if (!Number.isSafeInteger(ticketId)) return null
+  return { ticketId, userId: match[2], mac: match[3] }
+}
+
+/**
+ * MAC for an agent Reply-To: HMAC-SHA256 over "{ticketId}|{userId}|agent",
+ * first AGENT_MAC_LENGTH hex characters. The "agent" suffix keeps it from
+ * ever equalling a MAC made for another purpose with the same key.
+ */
+function signAgent(ticketId: number, userId: string, secret: string): string {
+  return createHmac('sha256', secret)
+    .update(`${ticketId}|${userId}|agent`)
+    .digest('hex')
+    .slice(0, AGENT_MAC_LENGTH)
+}

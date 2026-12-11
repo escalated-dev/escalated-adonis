@@ -41,6 +41,8 @@ Emails that carry nobody's words (new ticket, assignment, status, system replies
 
 With `inboundEmail.replySecret` (`ESCALATED_INBOUND_REPLY_SECRET`) set, each email's Reply-To is the signed `reply+{id}.{hmac8}@{domain}` address that [inbound email](inbound-email.md) matches replies by. The domain is `notifications.mailDomain` (`ESCALATED_EMAIL_DOMAIN`), else the host of `appUrl`. Point that domain's inbound mail at your inbound provider so replies reach the webhook.
 
+With [agent reply by email](agent-email-replies.md) on, a staff recipient's Reply-To is an address bound to them instead, and email starts with a `##- Reply above this line -##` marker line. Requesters keep the address above.
+
 ## Links
 
 Each email links to the ticket: agents to the agent ticket page, a requester user to the customer ticket page, and a guest to the guest page where they confirm their email (no access link is put in email). Links use `appUrl` (`APP_URL`) and `routes.prefix`, and are left out when the UI routes are off.

@@ -1,4 +1,4 @@
-import { buildMessageId, buildReplyTo } from './email/message_id_util.js'
+import { buildAgentReplyTo, buildMessageId, buildReplyTo } from './email/message_id_util.js'
 import EscalatedSetting from '../models/escalated_setting.js'
 import type { UserId } from '../helpers/user_id_column.js'
 
@@ -75,17 +75,45 @@ export default class EmailThreadingService {
 
   /**
    * The signed Reply-To for one recipient of a ticket email, or null when
-   * signing is off (blank secret). Every recipient gets the ticket's
-   * `reply+{id}.{hmac8}@{domain}` address for now; the recipient is passed
-   * so agent addresses can become recipient-bound without changing callers.
+   * signing is off (blank secret).
+   *
+   * With `agentReplies` on (agent reply by email, see
+   * docs/agent-email-replies.md), a staff recipient who is not the ticket's
+   * requester gets an address bound to them,
+   * `reply+{id}.a{userId}.{mac16}@{domain}`, so a reply from their mailbox
+   * posts on the ticket as them. Everyone else, and everyone while the option
+   * is off, gets the ticket's `reply+{id}.{hmac8}@{domain}`, as before.
    */
   replyToFor(
     ticketId: number,
-    _recipient: MailRecipient,
+    recipient: MailRecipient,
+    domain: string,
+    secret: string,
+    agentReplies: boolean = false
+  ): string | null {
+    if (!secret) return null
+    const agentAddress = agentReplies
+      ? this.agentReplyToFor(ticketId, recipient, domain, secret)
+      : null
+    return agentAddress ?? this.buildSignedReplyTo(ticketId, domain, secret)
+  }
+
+  /**
+   * The agent Reply-To for a staff recipient who is not the requester, or
+   * null for anyone else (or a user id that cannot be written into an
+   * address, who keeps the ticket's Reply-To).
+   */
+  agentReplyToFor(
+    ticketId: number,
+    recipient: MailRecipient,
     domain: string,
     secret: string
   ): string | null {
-    return this.buildSignedReplyTo(ticketId, domain, secret)
+    if (!secret || !recipient.isAgent || recipient.isRequester) return null
+    if (recipient.userId === null || recipient.userId === undefined || recipient.userId === '') {
+      return null
+    }
+    return buildAgentReplyTo(ticketId, recipient.userId, secret, domain)
   }
 
   /**

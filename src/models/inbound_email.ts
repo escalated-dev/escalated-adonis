@@ -86,6 +86,10 @@ export default class InboundEmail extends EscalatedBaseModel {
     query.where('status', 'spam')
   })
 
+  static rejected = scope((query) => {
+    query.where('status', 'rejected')
+  })
+
   static forAdapter = scope((query, adapter: string) => {
     query.where('adapter', adapter)
   })
@@ -111,6 +115,33 @@ export default class InboundEmail extends EscalatedBaseModel {
     this.status = 'spam'
     this.processedAt = DateTime.now()
     await this.save()
+  }
+
+  /**
+   * Record a message that was refused on purpose, such as an agent's emailed
+   * reply that failed a check. The reason code is kept in error_message.
+   */
+  async markRejected(reason: string, ticketId?: number | null): Promise<void> {
+    this.status = 'rejected'
+    this.errorMessage = reason
+    if (ticketId !== undefined && ticketId !== null) this.ticketId = ticketId
+    this.processedAt = DateTime.now()
+    await this.save()
+  }
+
+  /** Record a message dropped on purpose without a notice, such as an out-of-office reply. */
+  async markIgnored(): Promise<void> {
+    this.status = 'ignored'
+    this.processedAt = DateTime.now()
+    await this.save()
+  }
+
+  isRejected(): boolean {
+    return this.status === 'rejected'
+  }
+
+  isIgnored(): boolean {
+    return this.status === 'ignored'
   }
 
   isPending(): boolean {

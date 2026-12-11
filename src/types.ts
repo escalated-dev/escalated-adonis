@@ -52,7 +52,13 @@ export type ActivityType =
 /**
  * Inbound email statuses
  */
-export type InboundEmailStatus = 'pending' | 'processed' | 'failed' | 'spam'
+/**
+ * `rejected`: refused on purpose, such as an agent's emailed reply that failed
+ * a check (the reason code is in `error_message`). `ignored`: an automatic
+ * reply (out of office) to an agent's reply address, dropped without notice.
+ */
+export type InboundEmailStatus =
+  'pending' | 'processed' | 'failed' | 'spam' | 'rejected' | 'ignored'
 
 /**
  * Status transition map
@@ -579,6 +585,40 @@ export interface EscalatedConfig {
      * `EmailThreadingService.buildSignedReplyTo()` using the same key.
      */
     replySecret?: string
+    /**
+     * Agent reply by email (docs/agent-email-replies.md). Each key can also be
+     * changed in Admin > Settings; a saved setting wins over this config.
+     */
+    agentReplies?: {
+      /** Staff copies carry a Reply-To bound to them (default false). Needs `replySecret`. */
+      enabled?: boolean
+      /** DMARC, or aligned SPF and DKIM, must pass (default true). */
+      requireAuthentication?: boolean
+      /** Sender domains allowed to reply, e.g. ['example.com']. Empty (default): any. */
+      allowedDomains?: string[] | string
+      /** Email the staff member when their reply is rejected (default true). At most 3 an hour. */
+      notifyOnRejection?: boolean
+      /**
+       * Authentication-Results authserv-ids to trust (the name your own
+       * receiving server writes, e.g. 'mx.example.com'). Empty (default):
+       * header results never pass. SES verdicts do not need this.
+       */
+      trustedAuthservIds?: string[] | string
+    }
+    /**
+     * What an emailed reply does to a resolved or closed ticket: 'always'
+     * reopens both, 'resolved_only' reopens a resolved ticket, 'never' leaves
+     * the status alone. Defaults: requester 'always' (as before), agent 'never'.
+     */
+    reopenOnReply?: {
+      requester?: 'always' | 'resolved_only' | 'never'
+      agent?: 'always' | 'resolved_only' | 'never'
+    }
+    /**
+     * Cut quoted history from a requester's emailed reply (default false). An
+     * agent's emailed reply is always cut.
+     */
+    stripQuotedRequesterReplies?: boolean
     mailgun: {
       signingKey?: string
     }
@@ -649,8 +689,16 @@ export interface InboundMessage {
   bodyHtml?: string
   inReplyTo?: string
   references?: string
+  /** The message's headers, as the provider passed them on; a repeated header's values are joined by new lines. */
   rawHeaders?: Record<string, string>
   attachments: InboundAttachment[]
+  /**
+   * Sender-authentication results from the receiving side (SES receipt
+   * verdicts, or the first Authentication-Results header), or null when the
+   * provider gave none. See src/services/email/sender_authentication.ts.
+   */
+  authentication?:
+    import('./services/email/sender_authentication.js').SenderAuthenticationResult | null
 }
 
 /**

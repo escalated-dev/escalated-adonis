@@ -10,12 +10,77 @@ import { isMaskedSecret, maskSecret } from '../support/secret_mask.js'
 import { schedulerStatusProp } from '../support/scheduler_health.js'
 import { requestOrigin } from '../support/mcp_settings.js'
 import { adminBasePath } from '../support/embed.js'
-import { inboundEmailSettings } from '../support/inbound_email_settings.js'
+import {
+  AGENT_REPLY_SETTING_KEYS,
+  agentRepliesAllowedDomains,
+  agentRepliesEnabled,
+  agentRepliesNotifyOnRejection,
+  agentRepliesRequireAuthentication,
+  inboundEmailSettings,
+  inboundReplySecret,
+  invalidAuthservIds,
+  invalidDomains,
+  parseDomainList,
+  REOPEN_MODES,
+  REPLY_HANDLING_SETTING_KEYS,
+  reopenOnReply,
+  stripQuotedRequesterReplies,
+  trustedAuthservIds,
+} from '../support/inbound_email_settings.js'
+
+/** The keys `update` saves, sent to the shared page as `supported_settings`. */
+const SAVED_KEYS = [
+  'guest_tickets_enabled',
+  'allow_customer_close',
+  'auto_close_resolved_after_days',
+  'max_attachments_per_reply',
+  'max_attachment_size_kb',
+  'ticket_reference_prefix',
+  'inbound_email_enabled',
+  'inbound_email_adapter',
+  'inbound_email_address',
+  'mailgun_signing_key',
+  'postmark_inbound_token',
+  'ses_region',
+  'ses_topic_arn',
+  'imap_host',
+  'imap_port',
+  'imap_encryption',
+  'imap_username',
+  'imap_password',
+  'imap_mailbox',
+  'show_powered_by',
+  'widget_enabled',
+  'widget_allowed_origins',
+  'two_factor_required',
+  ...AGENT_REPLY_SETTING_KEYS,
+  ...REPLY_HANDLING_SETTING_KEYS,
+]
+
+const SWITCH_KEYS = [
+  'agent_replies_enabled',
+  'agent_replies_require_authentication',
+  'agent_replies_notify_on_rejection',
+  'strip_quoted_requester_replies',
+]
+
+const TRUE_VALUES = [true, 1, '1', 'true', 'on', 'yes']
+const FALSE_VALUES = [false, 0, '0', 'false', 'off', 'no', '']
 
 export default class AdminSettingsController {
   async index(ctx: HttpContext) {
+    // Agent reply addresses are signed with the inbound reply secret; with
+    // none set they cannot be issued, so the switches would do nothing.
+    const secretSet = inboundReplySecret() !== ''
+    const agentReplyKeys: readonly string[] = AGENT_REPLY_SETTING_KEYS
+
     return getRenderer().render(ctx, 'Escalated/Admin/Settings', {
       settings: await this.getSettings(),
+      // The fields this backend saves; the shared page shows and posts only these.
+      supported_settings: secretSet
+        ? SAVED_KEYS
+        : SAVED_KEYS.filter((key) => !agentReplyKeys.includes(key)),
+      agent_replies_notice: secretSet ? null : t('admin.agent_replies_need_secret'),
       // Warns while the recurring jobs are not scheduled.
       scheduler: await schedulerStatusProp(),
       // Settings that have a page of their own, linked from this one.
@@ -37,6 +102,12 @@ export default class AdminSettingsController {
   }
 
   async update({ auth, request, response, session }: HttpContext) {
+    const replyErrors = this.replySettingErrors(request)
+    if (Object.keys(replyErrors).length > 0) {
+      session.flash('errors', replyErrors)
+      return response.redirect().back()
+    }
+
     const data = request.only([
       'guest_tickets_enabled',
       'allow_customer_close',
@@ -61,6 +132,8 @@ export default class AdminSettingsController {
       'widget_enabled',
       'widget_allowed_origins',
       'two_factor_required',
+      ...AGENT_REPLY_SETTING_KEYS,
+      ...REPLY_HANDLING_SETTING_KEYS,
     ])
 
     const sensitiveKeys = ['mailgun_signing_key', 'postmark_inbound_token', 'imap_password']
@@ -86,10 +159,21 @@ export default class AdminSettingsController {
 
     const changed: Record<string, any> = {}
 
-    for (const [key, value] of Object.entries(data)) {
+    for (let [key, value] of Object.entries(data) as Array<[string, any]>) {
       // Skip sensitive fields that contain masked placeholder
       if (sensitiveKeys.includes(key) && this.isMaskedValue(value as string)) {
         continue
+      }
+
+      if (value === undefined) continue
+
+      if (SWITCH_KEYS.includes(key)) {
+        value = TRUE_VALUES.includes(value) ? '1' : '0'
+      } else if (
+        key === 'agent_replies_allowed_domains' ||
+        key === 'agent_replies_trusted_authserv_ids'
+      ) {
+        value = parseDomainList(value).join(', ')
       }
 
       const strValue = typeof value === 'boolean' ? (value ? '1' : '0') : String(value ?? '')
@@ -113,6 +197,8 @@ export default class AdminSettingsController {
 
   protected async getSettings(): Promise<Record<string, any>> {
     const inbound = await inboundEmailSettings()
+    const allowedDomains = await agentRepliesAllowedDomains()
+    const trustedServers = await trustedAuthservIds()
 
     return {
       guest_tickets_enabled: await EscalatedSetting.getBool('guest_tickets_enabled', true),
@@ -147,7 +233,70 @@ export default class AdminSettingsController {
       imap_username: inbound.imapUsername,
       imap_password: this.maskSecret(inbound.imapPassword),
       imap_mailbox: inbound.imapMailbox,
+      // Agent reply by email, reopening and quoted history: saved value first,
+      // config as fallback (docs/agent-email-replies.md).
+      agent_replies_enabled: await agentRepliesEnabled(),
+      agent_replies_require_authentication: await agentRepliesRequireAuthentication(),
+      agent_replies_allowed_domains: allowedDomains.join(', '),
+      agent_replies_notify_on_rejection: await agentRepliesNotifyOnRejection(),
+      agent_replies_trusted_authserv_ids: trustedServers.join(', '),
+      reopen_on_requester_reply: await reopenOnReply('requester'),
+      reopen_on_agent_reply: await reopenOnReply('agent'),
+      strip_quoted_requester_replies: await stripQuotedRequesterReplies(),
     }
+  }
+
+  /**
+   * Field errors for the reply-by-email options in a settings post: switches
+   * must be true or false, reopen modes one of always / resolved_only /
+   * never, and the lists domain or mail server names. Nothing is saved while
+   * any is wrong.
+   */
+  protected replySettingErrors(request: any): Record<string, string> {
+    const errors: Record<string, string> = {}
+
+    for (const key of SWITCH_KEYS) {
+      const value = request.input(key)
+      if (
+        value !== undefined &&
+        value !== null &&
+        ![...TRUE_VALUES, ...FALSE_VALUES].includes(value)
+      ) {
+        errors[key] = `The ${key.replace(/_/g, ' ')} field must be true or false.`
+      }
+    }
+
+    for (const key of ['reopen_on_requester_reply', 'reopen_on_agent_reply']) {
+      const value = request.input(key)
+      if (value !== undefined && !(REOPEN_MODES as readonly unknown[]).includes(value)) {
+        errors[key] =
+          `The ${key.replace(/_/g, ' ')} field must be one of: ${REOPEN_MODES.join(', ')}.`
+      }
+    }
+
+    const domains = request.input('agent_replies_allowed_domains')
+    if (domains !== undefined && domains !== null) {
+      const invalid = typeof domains === 'string' ? invalidDomains(domains) : ['(not text)']
+      if (String(domains).length > 2000) {
+        errors.agent_replies_allowed_domains =
+          'The allowed domains may not be longer than 2000 characters.'
+      } else if (invalid.length > 0) {
+        errors.agent_replies_allowed_domains = `Not a domain name: ${invalid.join(', ')}`
+      }
+    }
+
+    const servers = request.input('agent_replies_trusted_authserv_ids')
+    if (servers !== undefined && servers !== null) {
+      const invalid = typeof servers === 'string' ? invalidAuthservIds(servers) : ['(not text)']
+      if (String(servers).length > 2000) {
+        errors.agent_replies_trusted_authserv_ids =
+          'The trusted mail servers may not be longer than 2000 characters.'
+      } else if (invalid.length > 0) {
+        errors.agent_replies_trusted_authserv_ids = `Not a mail server name: ${invalid.join(', ')}`
+      }
+    }
+
+    return errors
   }
 
   /**

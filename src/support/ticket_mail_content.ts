@@ -246,3 +246,71 @@ export function statusChangedMail(
     url,
   })
 }
+
+/**
+ * Puts the "Reply above this line" marker and, on a staff member's copy that
+ * carries their own Reply-To, the agent hint at the top of an email. The
+ * marker is written as `##- <words> -##`; inbound mail is cut at any line
+ * between `##-` and `-##` (src/services/email/quoted_reply.ts).
+ */
+export function withReplyLines(
+  body: TicketMailBody,
+  options: { marker: boolean; agentHint: boolean }
+): TicketMailBody {
+  const lines: string[] = []
+  if (options.marker) lines.push(`##- ${t('notifications.mail.reply_marker')} -##`)
+  if (options.agentHint) lines.push(t('notifications.mail.agent_reply_hint'))
+  if (lines.length === 0) return body
+
+  return {
+    subject: body.subject,
+    text: [...lines.flatMap((line) => [line, '']), body.text].join('\n'),
+    html: [
+      ...lines.map(
+        (line) => `<p style="margin:0 0 12px;font-size:12px;color:#6b7280;">${escapeHtml(line)}</p>`
+      ),
+      body.html,
+    ].join('\n'),
+  }
+}
+
+/** Reasons an agent's emailed reply is rejected that are reported to the agent. */
+export type AgentReplyRejectionReason =
+  | 'ticket_not_found'
+  | 'sender_mismatch'
+  | 'no_access'
+  | 'domain_not_allowed'
+  | 'not_authenticated'
+  | 'authentication_not_configured'
+  | 'empty_body'
+
+/**
+ * Tells a staff member their emailed reply did not post, and why. Sent only
+ * to the address stored on their account.
+ */
+export function agentReplyRejectedMail(
+  reference: string,
+  reason: AgentReplyRejectionReason,
+  url: string | null
+): TicketMailBody {
+  const button = t('notifications.mail.view_ticket')
+  const intro = fill(t('notifications.mail.agent_reply_rejected.intro'), {
+    reference,
+    reason: t(`notifications.mail.agent_reply_rejected.reasons.${reason}`),
+  })
+  const next = t('notifications.mail.agent_reply_rejected.next_step')
+
+  return {
+    subject: fill(t('notifications.mail.agent_reply_rejected.subject'), { reference }),
+    text: [intro, '', next, ...(url ? ['', `${button}: ${url}`] : [])].join('\n'),
+    html: [
+      `<p>${escapeHtml(intro)}</p>`,
+      `<p>${escapeHtml(next)}</p>`,
+      url
+        ? `<p><a href="${escapeHtml(url)}" style="font-weight:600;">${escapeHtml(button)}</a></p>`
+        : '',
+    ]
+      .filter((line) => line !== '')
+      .join('\n'),
+  }
+}

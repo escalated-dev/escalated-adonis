@@ -15,8 +15,8 @@ The webhook reads the switch and the provider keys (Mailgun signing key, Postmar
 The system will:
 1. Parse incoming email from the adapter's format
 2. Match to an existing ticket. With `inboundEmail.replySecret` set, only the signed Reply-To address (`reply+{id}.{hmac8}@domain`) identifies a ticket. Without a secret, the subject pattern (`[ESC-00001]`) and In-Reply-To/References headers are used instead
-3. Check the sender: a matched email becomes a reply only when the `From` address (case-insensitive) is the ticket's requester, either the guest email or the requester user's email. The reply is posted as that requester. Identity is never taken from `From`, so an email naming an agent's address is not posted as that agent; agents reply in the app
-4. Otherwise (no match, or a sender who is not the requester) create a new ticket, so mail is never dropped. Only an accepted reply reopens a resolved or closed ticket
+3. Check the sender: a matched email becomes a reply only when the `From` address (case-insensitive) is the ticket's requester, either the guest email or the requester user's email. The reply is posted as that requester. Identity is never taken from `From`, so an email naming an agent's address is not posted as that agent; agents reply in the app, or by email to their own signed address when [agent reply by email](agent-email-replies.md) is on
+4. Otherwise (no match, or a sender who is not the requester) create a new ticket, so mail is never dropped. Only an accepted reply can reopen a resolved or closed ticket; `reopen_on_requester_reply` (default `always`) decides whether it does, and `strip_quoted_requester_replies` (default off) cuts the quoted history from it
 5. Process attachments (with blocked extension filtering)
 6. Log the inbound email for audit trail
 
@@ -38,3 +38,5 @@ SNS posts with `Content-Type: text/plain`. The webhook reads the raw body, so th
 ## Sending
 
 Escalated's own ticket email ([ticket email](ticket-email.md), off by default) sets the signed address as its Reply-To when `ESCALATED_INBOUND_REPLY_SECRET` is set. If you send other notification mail yourself, use the same key with `EmailThreadingService.buildSignedReplyTo(ticketId, domain, secret)` as its Reply-To. `From` can still be forged for the requester's own address, so also have your inbound provider enforce SPF/DKIM/DMARC.
+
+Each parser passes the message's headers on in `InboundMessage.rawHeaders` (stored with the inbound email) and the sender's SPF, DKIM and DMARC results in `InboundMessage.authentication`: from the first `Authentication-Results` header for Mailgun and Postmark, from the receipt verdicts for SES. Only [agent reply by email](agent-email-replies.md) uses the results.

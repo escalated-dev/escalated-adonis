@@ -200,7 +200,7 @@ Until `escalated:check-sla` has run in the last 15 minutes, Admin > Settings and
 - [All features](docs/features.md) · [Getting started](docs/getting-started.md) · [Configuration and scheduled commands](docs/configuration.md)
 - [Architecture, pages, routes and events](docs/architecture.md) · [Customization](docs/customization.md)
 - [Access control](docs/access-control.md) · [SSO](docs/sso.md) · [Ticket access and routing](docs/ticket-access-and-routing.md)
-- [Ticket email](docs/ticket-email.md) · [Inbound email](docs/inbound-email.md) · [Embedding the widget](docs/embedding-the-widget.md) · [Guest access](docs/guest-access.md) · [Private attachments](docs/private-attachments.md)
+- [Ticket email](docs/ticket-email.md) · [Inbound email](docs/inbound-email.md) · [Agent reply by email](docs/agent-email-replies.md) · [Embedding the widget](docs/embedding-the-widget.md) · [Guest access](docs/guest-access.md) · [Private attachments](docs/private-attachments.md)
 - [Agent panel](docs/agent-panel.md) · [AI assist](docs/ai-assist.md) · [Connect an AI assistant (MCP)](docs/mcp.md) · [Embedding the admin](docs/embedding-admin.md)
 - [Plugin SDK](docs/plugin-sdk.md) · [Plugins](docs/plugins.md) · [Newsletters](docs/newsletters.md) · [Dependency security](docs/dependency-security.md)
 

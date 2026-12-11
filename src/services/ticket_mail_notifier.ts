@@ -10,9 +10,11 @@ import {
   newTicketMail,
   replyMail,
   statusChangedMail,
+  withReplyLines,
   type TicketMailAudience,
   type TicketMailBody,
 } from '../support/ticket_mail_content.js'
+import { agentRepliesEnabled, replyMarkerEnabled } from '../support/inbound_email_settings.js'
 import { agentCanAccessTicket, withoutTicketAccess } from '../support/ticket_access.js'
 import { findHostUser, resolveUserModel } from '../support/user_model.js'
 import EmailThreadingService, {
@@ -50,11 +52,22 @@ import EmailThreadingService, {
 | Each recipient gets a message of their own, with the ticket's threading
 | headers and the signed Reply-To (`reply+{id}.{hmac8}@domain`, when
 | `inboundEmail.replySecret` is set). The Reply-To is built per recipient
-| (EmailThreadingService.replyToFor), so it can become recipient-bound.
+| (EmailThreadingService.replyToFor): while agent reply by email is on, a
+| staff recipient who is not the requester gets an address bound to them
+| (`reply+{id}.a{userId}.{mac16}@domain`) and a line saying they can answer
+| by email (docs/agent-email-replies.md). While agent replies or requester
+| quote stripping are on, every email starts with the
+| `##- Reply above this line -##` marker. With both off, mail is unchanged.
 |
 */
 
-export type TicketMailKind = 'new_ticket' | 'ticket_reply' | 'ticket_assigned' | 'status_changed'
+export type TicketMailKind =
+  | 'new_ticket'
+  | 'ticket_reply'
+  | 'ticket_assigned'
+  | 'status_changed'
+  /** To a staff member whose emailed reply did not post (docs/agent-email-replies.md). */
+  | 'agent_reply_rejected'
 
 /** One email, to one person, ready to send. */
 export interface TicketMail {
@@ -310,17 +323,46 @@ async function build(
 ): Promise<TicketMail> {
   const domain = mailDomain()
   const secret = replySecret()
+  const agentReplies = secret !== '' && (await agentRepliesEnabled())
+  const agentHint =
+    agentReplies && threading.agentReplyToFor(ticket.id, recipient, domain, secret) !== null
+  const content = withReplyLines(body, { marker: await replyMarkerEnabled(), agentHint })
   return {
     kind,
     ticketId: ticket.id,
     reference: ticket.reference,
     to: recipient,
-    subject: body.subject,
-    text: body.text,
-    html: await brandedHtml(body.html),
-    replyTo: secret ? threading.replyToFor(ticket.id, recipient, domain, secret) : null,
+    subject: content.subject,
+    text: content.text,
+    html: await brandedHtml(content.html),
+    replyTo: secret
+      ? threading.replyToFor(ticket.id, recipient, domain, secret, agentReplies)
+      : null,
     headers: threading.notificationHeaders(ticket.id, domain, thread),
   }
+}
+
+/**
+ * Sends one email built outside the four notifications (the notice to a
+ * staff member whose emailed reply did not post). Failures are logged, not
+ * thrown.
+ */
+export async function sendTicketMail(mail: TicketMail): Promise<void> {
+  await deliver([mail])
+}
+
+/** Wraps an email body in the branded layout. */
+export async function brandedMailHtml(inner: string): Promise<string> {
+  return brandedHtml(inner)
+}
+
+/** The agent view of a ticket, or null when the UI routes are off or no app URL is set. */
+export async function agentTicketUrl(ticket: Ticket): Promise<string | null> {
+  return ticketUrl(
+    ticket,
+    { email: '', name: null, userId: null, isAgent: true, isRequester: false },
+    'agent'
+  )
 }
 
 /** The default sender: the host's `@adonisjs/mail` default mailer. */
