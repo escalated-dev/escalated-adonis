@@ -164,16 +164,16 @@ function registerCoreRoutes(config: any) {
   const middleware = escalatedMiddleware(router)
 
   // ---- Inbound Email Webhook Routes (no auth) ----
-  if (config.inboundEmail?.enabled) {
-    router
-      .group(() => {
-        router
-          .post('/:adapter', [InboundEmailController, 'webhook'])
-          .as('escalated.inbound.webhook')
-          .where('adapter', /^(mailgun|postmark|ses)$/)
-      })
-      .prefix(`${prefix}/inbound`)
-  }
+  // Always registered: inbound email can be switched on in Admin > Settings
+  // as well as in config, and the controller answers 404 while it is off.
+  router
+    .group(() => {
+      router
+        .post('/:adapter', [InboundEmailController, 'webhook'])
+        .as('escalated.inbound.webhook')
+        .where('adapter', /^(mailgun|postmark|ses)$/)
+    })
+    .prefix(`${prefix}/inbound`)
 
   // ---- Attachment downloads (access checked per request) ----
   // Registered without the UI's auth middleware: guests follow links issued

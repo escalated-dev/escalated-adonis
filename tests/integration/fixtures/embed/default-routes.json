@@ -1,5 +1,18 @@
 [
   {
+    "name": "escalated.inbound.webhook",
+    "pattern": "/support/inbound/:adapter",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js"
+    ],
+    "handler": "InboundEmailController#webhook"
+  },
+  {
     "name": "escalated.attachments.download",
     "pattern": "/support/attachments/:attachment/download",
     "methods": ["GET", "HEAD"],

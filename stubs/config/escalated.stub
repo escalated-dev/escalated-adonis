@@ -200,6 +200,12 @@ const escalatedConfig: EscalatedConfig = {
     channels: ['mail', 'database'],
     webhookUrl: undefined,
     webhookSecret: undefined,
+    // Ticket email (docs/ticket-email.md). Off by default; the switches in
+    // Admin > Settings > Email win once saved.
+    notifyAgentsByEmail: process.env.ESCALATED_NOTIFY_AGENTS_BY_EMAIL === 'true',
+    notifyRequestersByEmail: process.env.ESCALATED_NOTIFY_REQUESTERS_BY_EMAIL === 'true',
+    // Domain of Message-IDs and of the signed Reply-To. Unset: the host of appUrl.
+    mailDomain: process.env.ESCALATED_EMAIL_DOMAIN ?? undefined,
   },
 
   /*
@@ -509,6 +515,9 @@ const escalatedConfig: EscalatedConfig = {
     ses: {
       region: 'us-east-1',
       topicArn: undefined,
+      // Every SES webhook request must carry a valid Amazon SNS signature.
+      // Setting this to false skips the check (not recommended).
+      verifySignature: process.env.ESCALATED_SES_VERIFY_SIGNATURE !== 'false',
     },
     imap: {
       host: undefined,

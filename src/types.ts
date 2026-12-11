@@ -307,6 +307,27 @@ export interface EscalatedConfig {
     channels: string[]
     webhookUrl?: string
     webhookSecret?: string
+    /**
+     * Email agents about ticket activity (default false). The
+     * `notify_agents_by_email` setting (Admin > Settings > Email) wins once
+     * saved. See docs/ticket-email.md.
+     */
+    notifyAgentsByEmail?: boolean
+    /**
+     * Email requesters about ticket activity (default false). The
+     * `notify_requesters_by_email` setting wins once saved.
+     */
+    notifyRequestersByEmail?: boolean
+    /**
+     * Domain of the ticket emails' Message-IDs and signed Reply-To
+     * (ESCALATED_EMAIL_DOMAIN). Unset: the host of `appUrl`.
+     */
+    mailDomain?: string
+    /**
+     * Delivers one ticket email. Defaults to `@adonisjs/mail`'s default
+     * mailer; hosts may route it through their own.
+     */
+    sendMail?: import('./services/ticket_mail_notifier.js').TicketMailSender
   }
 
   storage: {
@@ -537,6 +558,12 @@ export interface EscalatedConfig {
     ses: {
       region: string
       topicArn?: string
+      /**
+       * Verify the Amazon SNS signature of every SES webhook request against
+       * the certificate AWS publishes (default true). False skips the check,
+       * which lets anyone who knows the topic ARN post mail; keep it on.
+       */
+      verifySignature?: boolean
     }
     imap: {
       host?: string
