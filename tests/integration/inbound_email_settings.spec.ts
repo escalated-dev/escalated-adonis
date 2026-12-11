@@ -195,7 +195,12 @@ test.group('Inbound email settings at runtime', (group) => {
   })
 
   test('a saved SES topic ARN is the one notifications must come from', async ({ assert }) => {
-    useConfig({ enabled: true, ses: { region: 'us-east-1', topicArn: 'arn:config' } })
+    // These posts are not signed by AWS; the SNS signature check has its own
+    // tests (ses_inbound_signature.spec.ts). The topic ARN is checked first.
+    useConfig({
+      enabled: true,
+      ses: { region: 'us-east-1', topicArn: 'arn:config', verifySignature: false },
+    })
     await save('ses_topic_arn', TOPIC_ARN)
 
     assert.equal(await postSes(TOPIC_ARN), 200)

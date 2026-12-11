@@ -77,7 +77,7 @@ The rule: DMARC passes for the `From` domain, or SPF and DKIM both pass for doma
 
 Which results count:
 
-- **SES receipt verdicts** count, once the SNS notification carrying them verifies against the certificate at its `SigningCertURL` (SignatureVersion 1 or 2). The SES webhook does not check that signature for other mail (it checks the topic ARN and the certificate host, as before), so the check runs only for a message to an agent address while the option is on. If it fails, the verdicts are dropped and the reply is rejected as `not_authenticated`.
+- **SES receipt verdicts** count, once the SNS notification carrying them verifies against the certificate at its `SigningCertURL` (SignatureVersion 1 or 2). The SES webhook already turns away every request whose signature does not verify (see [inbound email](inbound-email.md), "Amazon SES"). For a message to an agent address while the option is on, the signature is checked again here, so the verdicts never count while `inboundEmail.ses.verifySignature` is false: if it fails, the verdicts are dropped and the reply is rejected as `not_authenticated`.
 - **An `Authentication-Results` header** (Postmark, Mailgun) counts only when its authserv-id, the name at the start of the header, is listed in `trusted_authserv_ids`. Only the first such header on the message is read. With the list empty no header counts: while `require_authentication` is on, those replies are rejected as `authentication_not_configured` and the agent is told an administrator has to finish the setup.
 
 This fails closed on purpose. A provider that does not add an `Authentication-Results` header of its own passes on the headers that came with the message, so the first one can be one the sender wrote, saying `dmarc=pass`.
@@ -114,5 +114,5 @@ Items 2 to 4 are also recognised in German, French, Spanish, Dutch and Italian. 
 - `src/services/email/sender_authentication.ts`: Authentication-Results parsing, the SES mapping and `evaluateSenderAuthentication`.
 - `src/services/email/quoted_reply.ts`: the cut rules. Tests use the fixtures in `tests/fixtures/email-replies`.
 - `src/support/inbound_email_settings.ts`: setting key, config key and default for every option.
-- `src/support/sns_signature.ts`: the SNS signature check for SES verdicts.
+- `src/support/sns_signature.ts`: the SNS signature check, used by the SES webhook and again for SES verdicts.
 - `src/services/inbound_email_service.ts` (`processAgentReply`): the checks in the order above, the rejection codes and the notice limit.

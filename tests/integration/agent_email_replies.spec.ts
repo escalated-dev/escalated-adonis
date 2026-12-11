@@ -1198,6 +1198,18 @@ test.group('Agent reply by email', (group) => {
     assert.equal(rows[0].body, 'Replied through SES.')
     assert.include(accepted.raw_headers, 'Agent 2')
 
+    // The webhook's SNS signature check turns a forged notification away
+    // before it is logged.
+    const turnedAway = await postSes(await sesEnvelope(target, false))
+    assert.equal(turnedAway.status, 403, JSON.stringify(turnedAway.body))
+    assert.lengthOf(await replies(target.id), 1)
+
+    // With that check switched off, the forged verdicts still do not count
+    // for an agent's reply.
+    inbound({
+      enabled: true,
+      ses: { region: 'us-east-1', topicArn: TOPIC_ARN, verifySignature: false },
+    })
     const forged = await postSes(await sesEnvelope(target, false))
     assert.equal(forged.status, 200, JSON.stringify(forged.body))
     await settle()

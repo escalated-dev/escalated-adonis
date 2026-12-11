@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { HttpContext } from '@adonisjs/core/http'
 import InboundEmailService from '../services/inbound_email_service.js'
+import { getConfig } from '../helpers/config.js'
 import {
   agentRepliesEnabled,
   inboundEmailEnabled,
@@ -18,7 +19,14 @@ import {
   fromSesReceipt,
   SOURCE_SES,
 } from '../services/email/sender_authentication.js'
-import { verifySnsSignature } from '../support/sns_signature.js'
+import { confirmSnsSubscription, isSnsUrl, verifySnsSignature } from '../support/sns_signature.js'
+
+const SNS_MESSAGE_TYPES = ['SubscriptionConfirmation', 'Notification', 'UnsubscribeConfirmation']
+
+/** SNS envelopes already read from a request, so the raw body is parsed once. */
+const snsEnvelopes = new WeakMap<object, Record<string, any> | null>()
+
+let warnedSignatureCheckOff = false
 
 export default class InboundEmailController {
   protected service = new InboundEmailService()
@@ -40,8 +48,9 @@ export default class InboundEmailController {
     }
 
     try {
+      if (adapter === 'ses') await this.confirmSesSubscription(request)
       const message = this.parseRequest(adapter, request)
-      if (adapter === 'ses') await this.confirmSesVerdicts(message, request.body())
+      if (adapter === 'ses') await this.confirmSesVerdicts(message, this.snsEnvelope(request))
       const inboundEmail = await this.service.process(message, adapter)
 
       return response.json({
@@ -119,37 +128,38 @@ export default class InboundEmailController {
           return false
         }
 
-        const body = request.body()
-        if (!body || typeof body !== 'object') return false
+        const body = this.snsEnvelope(request)
+        if (!body) return false
 
         // Verify TopicArn matches
         if (body.TopicArn !== topicArn) return false
 
         // Validate SNS message type
-        const messageType = body.Type
-        if (
-          !['SubscriptionConfirmation', 'Notification', 'UnsubscribeConfirmation'].includes(
-            messageType
-          )
-        ) {
-          return false
-        }
+        if (!SNS_MESSAGE_TYPES.includes(body.Type)) return false
 
-        // Validate SigningCertURL is from a legitimate AWS SNS endpoint
-        const certUrl = body.SigningCertURL || body.SigningCertUrl
-        if (certUrl) {
-          try {
-            const url = new URL(certUrl)
-            if (
-              url.protocol !== 'https:' ||
-              !/^sns\.[a-z0-9-]+\.amazonaws\.com$/.test(url.hostname)
-            ) {
-              console.warn('[Escalated] SES webhook has invalid SigningCertURL — rejecting.')
-              return false
-            }
-          } catch {
+        if (getConfig().inboundEmail?.ses?.verifySignature === false) {
+          // Opt-out (not recommended): only the SigningCertURL host is checked,
+          // as before signatures were verified, so anyone who knows the topic
+          // ARN can post mail.
+          if (!warnedSignatureCheckOff) {
+            warnedSignatureCheckOff = true
+            console.warn(
+              '[Escalated] inboundEmail.ses.verifySignature is false: SES webhook SNS signatures are not checked.'
+            )
+          }
+          const certUrl = body.SigningCertURL || body.SigningCertUrl
+          if (certUrl && !isSnsUrl(certUrl)) {
+            console.warn('[Escalated] SES webhook has invalid SigningCertURL — rejecting.')
             return false
           }
+          return true
+        }
+
+        // Every SNS message (notification, subscription and unsubscribe
+        // confirmation) must be signed by AWS.
+        if (!(await verifySnsSignature(body))) {
+          console.warn('[Escalated] SES webhook SNS signature did not verify — rejecting.')
+          return false
         }
 
         return true
@@ -250,15 +260,68 @@ export default class InboundEmailController {
     }
   }
 
-  protected parseSes(request: any): InboundMessage {
-    const body = request.body()
+  /**
+   * The SNS envelope of an SES request. SNS posts it as `text/plain`, which
+   * the body parser keeps as the raw body, so that is read when the parsed
+   * body is not an SNS message (a host that maps text/plain to JSON, or a
+   * JSON post, fills the parsed body instead). Null when neither is one.
+   */
+  protected snsEnvelope(request: any): Record<string, any> | null {
+    if (request && typeof request === 'object' && snsEnvelopes.has(request)) {
+      return snsEnvelopes.get(request) ?? null
+    }
 
-    // Handle SNS notification wrapper
-    if (body.Type === 'SubscriptionConfirmation') {
+    let envelope: Record<string, any> | null = null
+    const body = typeof request?.body === 'function' ? request.body() : null
+    if (body && typeof body === 'object' && !Array.isArray(body) && body.Type !== undefined) {
+      envelope = body
+    } else {
+      const raw = typeof request?.raw === 'function' ? request.raw() : null
+      if (typeof raw === 'string' && raw.trim() !== '') {
+        try {
+          const parsed = JSON.parse(raw)
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) envelope = parsed
+        } catch {
+          envelope = null
+        }
+      }
+    }
+
+    if (request && typeof request === 'object') snsEnvelopes.set(request, envelope)
+    return envelope
+  }
+
+  /**
+   * A verified SubscriptionConfirmation is confirmed by visiting its
+   * SubscribeURL (an Amazon SNS URL only), as escalated-laravel does. Not
+   * while the signature check is switched off: an unverified message must
+   * not make the server call out.
+   */
+  protected async confirmSesSubscription(request: any): Promise<void> {
+    const envelope = this.snsEnvelope(request)
+    if (envelope?.Type !== 'SubscriptionConfirmation') return
+    if (getConfig().inboundEmail?.ses?.verifySignature === false) {
+      console.warn(
+        '[Escalated] SNS subscription not confirmed automatically while inboundEmail.ses.verifySignature is false; confirm it in the AWS console.'
+      )
+      return
+    }
+    await confirmSnsSubscription(envelope)
+  }
+
+  protected parseSes(request: any): InboundMessage {
+    const body = this.snsEnvelope(request) ?? {}
+
+    // SNS subscription and unsubscribe confirmations carry no mail. They are
+    // logged and marked processed (InboundEmailService skips this sender).
+    if (body.Type === 'SubscriptionConfirmation' || body.Type === 'UnsubscribeConfirmation') {
       return {
         fromEmail: 'sns-confirmation@amazonaws.com',
         toEmail: '',
-        subject: 'SNS Subscription Confirmation',
+        subject:
+          body.Type === 'SubscriptionConfirmation'
+            ? 'SNS Subscription Confirmation'
+            : 'SNS Unsubscribe Confirmation',
         attachments: [],
       }
     }
@@ -298,6 +361,11 @@ export default class InboundEmailController {
    * signature does not verify the verdicts are dropped, and such a reply is
    * rejected as not authenticated. Every other SES message is handled as
    * before and the verdicts, unchecked, are not kept.
+   *
+   * verifyRequest() has already rejected any SES request whose signature does
+   * not verify, unless `inboundEmail.ses.verifySignature` is false. The check
+   * is repeated here (the certificate is cached) so that an agent's reply is
+   * never trusted on unsigned verdicts while that switch is off.
    */
   protected async confirmSesVerdicts(message: InboundMessage, envelope: unknown): Promise<void> {
     const authentication = message.authentication

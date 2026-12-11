@@ -20,6 +20,23 @@ The system will:
 5. Process attachments (with blocked extension filtering)
 6. Log the inbound email for audit trail
 
+## Amazon SES
+
+SES delivers mail to `POST /support/inbound/ses` through an Amazon SNS topic. Set `inboundEmail.ses.topicArn` to that topic's ARN and subscribe the endpoint to the topic over HTTPS.
+
+Every request must be an SNS message for that topic, signed by AWS:
+
+- The signature (SignatureVersion 1, SHA1, or 2, SHA256) is checked against the certificate at the message's `SigningCertURL`. That URL must be `https://sns.<region>.amazonaws.com/...pem` (or `.amazonaws.com.cn`); no other host is contacted. Each certificate is fetched once and kept in memory.
+- A request that fails any check gets 403 and is not logged.
+- A signed `SubscriptionConfirmation` is confirmed by visiting its `SubscribeURL`, which must also be an `https://sns.<region>.amazonaws.com` URL. A signed `UnsubscribeConfirmation` is only logged.
+- The server needs outbound HTTPS to `sns.<region>.amazonaws.com` for both.
+
+SNS posts with `Content-Type: text/plain`. The webhook reads the raw body, so the body parser needs no change.
+
+`inboundEmail.ses.verifySignature: false` (or `ESCALATED_SES_VERIFY_SIGNATURE=false` with the config stub) turns the signature check off. Then anyone who knows the endpoint and the topic ARN can post mail, including made-up SPF, DKIM and DMARC verdicts, and subscriptions are not confirmed automatically. Leave it on.
+
+## Sending
+
 Escalated's own ticket email ([ticket email](ticket-email.md), off by default) sets the signed address as its Reply-To when `ESCALATED_INBOUND_REPLY_SECRET` is set. If you send other notification mail yourself, use the same key with `EmailThreadingService.buildSignedReplyTo(ticketId, domain, secret)` as its Reply-To. `From` can still be forged for the requester's own address, so also have your inbound provider enforce SPF/DKIM/DMARC.
 
 Each parser passes the message's headers on in `InboundMessage.rawHeaders` (stored with the inbound email) and the sender's SPF, DKIM and DMARC results in `InboundMessage.authentication`: from the first `Authentication-Results` header for Mailgun and Postmark, from the receipt verdicts for SES. Only [agent reply by email](agent-email-replies.md) uses the results.
