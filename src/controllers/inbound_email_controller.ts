@@ -1,7 +1,12 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { HttpContext } from '@adonisjs/core/http'
-import EscalatedSetting from '../models/escalated_setting.js'
 import InboundEmailService from '../services/inbound_email_service.js'
-import { getConfig } from '../helpers/config.js'
+import {
+  inboundEmailEnabled,
+  mailgunSigningKey,
+  postmarkInboundToken,
+  sesTopicArn,
+} from '../support/inbound_email_settings.js'
 import type { InboundMessage } from '../types.js'
 import { t } from '../support/i18n.js'
 
@@ -12,21 +17,15 @@ export default class InboundEmailController {
    * POST /support/inbound/:adapter — Handle inbound email webhook
    */
   async webhook({ params, request, response }: HttpContext) {
-    const config = getConfig()
-
-    // Verify inbound email is enabled
-    const enabled = await EscalatedSetting.getBool(
-      'inbound_email_enabled',
-      config.inboundEmail?.enabled ?? false
-    )
-    if (!enabled) {
+    // Verify inbound email is enabled (the saved setting, else config)
+    if (!(await inboundEmailEnabled())) {
       return response.notFound({ error: t('inbound.disabled') })
     }
 
     const adapter = params.adapter as string
 
     // Verify the request based on adapter
-    if (!this.verifyRequest(adapter, request)) {
+    if (!(await this.verifyRequest(adapter, request))) {
       return response.forbidden({ error: t('inbound.invalid_signature') })
     }
 
@@ -44,14 +43,13 @@ export default class InboundEmailController {
   }
 
   /**
-   * Verify the inbound email request based on adapter.
+   * Verify the inbound email request based on adapter. The keys are the ones
+   * saved in Admin > Settings, else `config.inboundEmail`.
    */
-  protected verifyRequest(adapter: string, request: any): boolean {
-    const config = getConfig()
-
+  protected async verifyRequest(adapter: string, request: any): Promise<boolean> {
     switch (adapter) {
       case 'mailgun': {
-        const signingKey = config.inboundEmail?.mailgun?.signingKey
+        const signingKey = await mailgunSigningKey()
         if (!signingKey) {
           console.warn(
             '[Escalated] Mailgun signing key not configured — rejecting inbound webhook.'
@@ -71,7 +69,6 @@ export default class InboundEmailController {
           return false
         }
 
-        const { createHmac, timingSafeEqual } = require('node:crypto')
         const expected = createHmac('sha256', signingKey)
           .update(`${timestamp}${token}`)
           .digest('hex')
@@ -84,7 +81,7 @@ export default class InboundEmailController {
       }
 
       case 'postmark': {
-        const postmarkToken = config.inboundEmail?.postmark?.token
+        const postmarkToken = await postmarkInboundToken()
         if (!postmarkToken) {
           console.warn(
             '[Escalated] Postmark inbound token not configured — rejecting inbound webhook.'
@@ -105,7 +102,7 @@ export default class InboundEmailController {
       }
 
       case 'ses': {
-        const topicArn = config.inboundEmail?.ses?.topicArn
+        const topicArn = await sesTopicArn()
         if (!topicArn) {
           console.warn('[Escalated] SES Topic ARN not configured — rejecting inbound webhook.')
           return false

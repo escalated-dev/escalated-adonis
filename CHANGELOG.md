@@ -10,6 +10,11 @@
 - Each recipient gets a message of their own with the ticket's `Message-ID` / `In-Reply-To` / `References` and, with `inboundEmail.replySecret` set, the signed Reply-To (`reply+{id}.{hmac8}@domain`). `EmailThreadingService.replyToFor()` builds it per recipient and `notificationHeaders()` builds the headers.
 - **Settings:** `notify_agents_by_email` and `notify_requesters_by_email` (default off), with `notifications.notifyAgentsByEmail` / `notifyRequestersByEmail` as the config fallback. The email settings page receives `notifyAgentsByEmail` and `notifyRequestersByEmail` props and saves the fields when posted. `notifications.mailDomain` (`ESCALATED_EMAIL_DOMAIN`) sets the email domain; `notifications.sendMail` replaces the default `@adonisjs/mail` delivery.
 
+### Fixed
+- **Inbound email settings saved in Admin > Settings are used:** the inbound webhook read only `config.inboundEmail`, so a switch or provider key saved on the settings page had no effect. It now reads each value from the saved setting first and from config when none is saved (an empty saved value also falls back to config), and the settings page shows those same values. With nothing saved, behaviour is unchanged.
+- **Inbound webhook route:** `{prefix}/inbound/:adapter` is registered whatever `inboundEmail.enabled` says, so turning inbound email on in Admin > Settings works without a config change. While inbound email is off it answers 404, as before.
+- **Mailgun inbound signatures:** verification called `require()`, which does not exist in this ES module package, so every Mailgun webhook failed with a server error. It now uses the imported `node:crypto`.
+
 ### Changed
 - **Dependencies:** openid-client ^6.9.1 and jose ^6.2.19 (#246, #242).
 - **Dev dependencies:** @escalated-dev/escalated 0.12.13 (exact pin), prettier ^3.10.2, better-sqlite3 ^13.2.0 (#243, #245, #244), plus @adonisjs/core ^7.7.2, @adonisjs/lucid ^22.5.1, @adonisjs/auth ^10.1.1, @adonisjs/inertia ^5.0.6, @adonisjs/mail ^10.4.1, @adonisjs/session ^8.4.0, @adonisjs/transmit ^3.0.3, @adonisjs/vite ^6.0.5, eslint ^10.16.0 and mysql2 ^3.26.1. The lockfile's transitive dependencies are refreshed within their ranges, which clears the `npm audit` findings (cross-spawn, minimatch, vite). TypeScript 7 stays deferred (`@adonisjs/assembler` peers TypeScript 5 or 6).
