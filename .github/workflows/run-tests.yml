@@ -101,3 +101,6 @@ jobs:
       - run: node --import=tsx bin/test.ts --files=tests/integration/two_factor_step_migration.spec.ts
         env:
           ESCALATED_TEST_DATABASE_URL: ${{ matrix.database == 'mysql' && 'mysql://root:mysql@localhost:3306/escalated_access?allowPublicKeyRetrieval=true' || 'postgres://postgres:postgres@localhost:5432/escalated_access' }}
+      - run: node --import=tsx bin/test.ts --files=tests/integration/ai_assist_mcp_migration.spec.ts
+        env:
+          ESCALATED_TEST_DATABASE_URL: ${{ matrix.database == 'mysql' && 'mysql://root:mysql@localhost:3306/escalated_access?allowPublicKeyRetrieval=true' || 'postgres://postgres:postgres@localhost:5432/escalated_access' }}
