@@ -346,4 +346,36 @@ test.group('Private attachments', (group) => {
     })
     assert.equal(bad.status, 401)
   })
+
+  test('an MCP token cannot download attachments, even with a current link', async ({ assert }) => {
+    const { default: ApiToken } = await import('../../src/models/api_token.js')
+    const { plainTextToken: apiToken } = await ApiToken.createToken(
+      { id: TEST_USERS.agent.id, constructor: { name: 'User' } },
+      'attachment download',
+      ['agent']
+    )
+    const { plainTextToken: mcpToken } = await ApiToken.createToken(
+      { id: TEST_USERS.agent.id, constructor: { name: 'User' } },
+      'MCP: Claude',
+      ['agent'],
+      null,
+      'mcp'
+    )
+    const ticket = await openTicket()
+    await replyWithFile(ticket.id)
+
+    const shown = await new InertiaClient(running.baseUrl).visit(
+      'GET',
+      `/support/api/v1/tickets/${ticket.reference}`,
+      { headers: { Authorization: `Bearer ${apiToken}`, Accept: 'application/json' } }
+    )
+    assert.equal(shown.status, 200, JSON.stringify(shown.body).slice(0, 500))
+    const url = shown.body.data.replies[0].attachments[0].url
+
+    const refused = await download(url, {
+      user: TEST_USERS.agent,
+      headers: { Authorization: `Bearer ${mcpToken}` },
+    })
+    assert.equal(refused.status, 403, refused.text)
+  })
 })

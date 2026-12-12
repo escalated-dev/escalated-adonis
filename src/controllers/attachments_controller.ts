@@ -11,6 +11,7 @@ import {
   sameDigest,
 } from '../support/attachment_access.js'
 import { userCanAccessTicket } from '../support/ticket_access.js'
+import { MCP_TOKEN_KIND } from '../support/mcp_settings.js'
 
 /**
  * GET {prefix}/attachments/:attachment/download
@@ -71,6 +72,9 @@ export default class AttachmentsController {
     if (user === 'invalid-bearer') {
       return response.unauthorized({ message: 'Invalid token.' })
     }
+    if (user === 'mcp-token') {
+      return response.forbidden({ message: 'This token only works with the MCP endpoint.' })
+    }
     if (!user || !(await userCanAccessTicket(user, parent.ticket))) {
       return response.forbidden({ message: 'You cannot download this attachment.' })
     }
@@ -83,13 +87,16 @@ export default class AttachmentsController {
   /**
    * The person asking: an API client by its Escalated bearer token, otherwise
    * the host session. A bearer that does not authenticate is refused outright;
-   * it never falls back to the session.
+   * it never falls back to the session. A token made for an AI assistant
+   * (kind `mcp`) works only on the MCP endpoint (docs/mcp.md), so it is
+   * refused here too.
    */
-  protected async user(ctx: HttpContext): Promise<any | 'invalid-bearer' | null> {
+  protected async user(ctx: HttpContext): Promise<any | 'invalid-bearer' | 'mcp-token' | null> {
     const header = ctx.request.header('Authorization') ?? ''
     if (header.startsWith('Bearer ')) {
       const token = await ApiToken.findByPlainText(header.substring(7))
       if (!token || token.isExpired()) return 'invalid-bearer'
+      if (token.kind === MCP_TOKEN_KIND) return 'mcp-token'
       if (!token.hasAbility('agent') && !token.hasAbility('admin')) return 'invalid-bearer'
       const owner = await token.loadTokenable()
       if (!owner || !(await isStaff(owner))) return 'invalid-bearer'
