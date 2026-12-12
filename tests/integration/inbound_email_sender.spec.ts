@@ -271,4 +271,113 @@ test.group('Inbound email sender check', (group) => {
     assert.notEqual(inbound.ticketId, ticket.id)
     assert.lengthOf(await repliesOn(ticket.id), 0)
   })
+
+  test('a redelivered reply returns the earlier record and posts nothing more', async ({
+    assert,
+  }) => {
+    const ticket = await guestTicket()
+    const message = {
+      messageId: `<redelivered-${Date.now()}@mail.example.com>`,
+      subject: `Re: [${ticket.reference}] Printer on fire`,
+    }
+
+    const first = await processInbound(message)
+    const again = await processInbound(message)
+
+    assert.equal(first.status, 'processed')
+    assert.equal(again.id, first.id)
+    assert.equal(again.status, 'processed')
+    assert.lengthOf(await repliesOn(ticket.id), 1)
+  })
+
+  test('a redelivery of a rejected or ignored message is answered with the earlier record', async ({
+    assert,
+  }) => {
+    const { default: InboundEmail } = await import('../../src/models/inbound_email.js')
+    const { default: Ticket } = await import('../../src/models/ticket.js')
+    const ticketCount = async () => {
+      const [row] = await Ticket.query().count('* as total')
+      return Number(row.$extras.total)
+    }
+
+    for (const status of ['rejected', 'ignored'] as const) {
+      const messageId = `<${status}-${Date.now()}@mail.example.com>`
+      const earlier = await InboundEmail.create({
+        messageId,
+        fromEmail: 'alice@example.com',
+        toEmail: 'support@example.com',
+        subject: 'hello',
+        status,
+        adapter: 'test',
+      } as any)
+      const tickets = await ticketCount()
+
+      const again = await processInbound({ messageId })
+
+      assert.equal(again.id, earlier.id)
+      assert.equal(again.status, status)
+      assert.equal(await ticketCount(), tickets)
+    }
+  })
+
+  test('a redelivery takes over a stalled pending record but not a fresh one', async ({
+    assert,
+  }) => {
+    const { default: InboundEmail } = await import('../../src/models/inbound_email.js')
+    const { DateTime } = await import('luxon')
+
+    for (const stalled of [true, false]) {
+      const ticket = await guestTicket()
+      const messageId = `<pending-${stalled}-${Date.now()}@mail.example.com>`
+      const earlier = await InboundEmail.create({
+        messageId,
+        fromEmail: 'alice@example.com',
+        toEmail: 'support@example.com',
+        subject: 'hello',
+        status: 'pending',
+        adapter: 'test',
+      } as any)
+      if (stalled) {
+        await running.db
+          .from('escalated_inbound_emails')
+          .where('id', earlier.id)
+          .update({
+            updated_at: DateTime.now().minus({ hours: 1 }).toFormat('yyyy-LL-dd HH:mm:ss'),
+          })
+      }
+
+      const again = await processInbound({
+        messageId,
+        subject: `Re: [${ticket.reference}] Printer on fire`,
+      })
+
+      assert.equal(again.id, earlier.id)
+      assert.equal(again.status, stalled ? 'processed' : 'pending')
+      assert.lengthOf(await repliesOn(ticket.id), stalled ? 1 : 0)
+    }
+  })
+
+  test('a redelivery of a failed message is tried again', async ({ assert }) => {
+    const { default: InboundEmail } = await import('../../src/models/inbound_email.js')
+    const ticket = await guestTicket()
+    const messageId = `<failed-${Date.now()}@mail.example.com>`
+    const earlier = await InboundEmail.create({
+      messageId,
+      fromEmail: 'alice@example.com',
+      toEmail: 'support@example.com',
+      subject: 'hello',
+      status: 'failed',
+      errorMessage: 'database was down',
+      adapter: 'test',
+    } as any)
+
+    const again = await processInbound({
+      messageId,
+      subject: `Re: [${ticket.reference}] Printer on fire`,
+    })
+
+    assert.equal(again.id, earlier.id)
+    assert.equal(again.status, 'processed')
+    assert.lengthOf(await repliesOn(ticket.id), 1)
+  })
 })

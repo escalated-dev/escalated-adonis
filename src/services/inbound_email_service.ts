@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { extname } from 'node:path'
 import emitter from '@adonisjs/core/services/emitter'
+import { DateTime } from 'luxon'
 import Ticket from '../models/ticket.js'
 import Reply from '../models/reply.js'
 import Contact from '../models/contact.js'
@@ -84,6 +85,9 @@ function noticeStore(): GuestRateLimitStore {
   return shared && typeof shared.hit === 'function' ? shared : noticeCounters
 }
 
+/** How long a record may stay pending before a redelivery may take it over. */
+const STALE_PENDING_MINUTES = 10
+
 export default class InboundEmailService {
   constructor(protected ticketService: TicketService = new TicketService()) {}
 
@@ -91,18 +95,15 @@ export default class InboundEmailService {
    * Process a normalized inbound email message.
    */
   async process(message: InboundMessage, adapter: string = 'unknown'): Promise<InboundEmail> {
-    // 1. Log the inbound email
-    const inboundEmail = await this.logInboundEmail(message, adapter)
+    // 1. Log the inbound email. A provider retry of a Message-ID we already
+    // hold gets the earlier record back instead of a second reply or ticket,
+    // unless that attempt failed or stalled before it got that far.
+    const [inboundEmail, claimed] = await this.logInboundEmail(message, adapter)
+    if (!claimed) return inboundEmail
 
     try {
       // Skip SNS subscription confirmations
       if (message.fromEmail === 'sns-confirmation@amazonaws.com') {
-        await inboundEmail.markProcessed()
-        return inboundEmail
-      }
-
-      // Check for duplicate message ID
-      if (message.messageId && (await this.isDuplicate(message.messageId, inboundEmail.id))) {
         await inboundEmail.markProcessed()
         return inboundEmail
       }
@@ -630,11 +631,21 @@ export default class InboundEmailService {
   }
 
   /**
-   * Log the inbound email.
+   * Log the inbound email to the database for audit trail.
+   *
+   * Returns the record and whether this call claimed it for processing.
+   * Message-IDs are unique, so a redelivery (a provider retry, or one that
+   * arrives while the first copy is still being processed) finds the
+   * existing record and is not processed again, except when
+   * {@link reclaim} takes it back. Before, the second insert hit the unique
+   * index and the webhook answered 500, so the provider kept retrying.
    */
-  protected async logInboundEmail(message: InboundMessage, adapter: string): Promise<InboundEmail> {
-    return InboundEmail.create({
-      messageId: message.messageId ?? null,
+  protected async logInboundEmail(
+    message: InboundMessage,
+    adapter: string
+  ): Promise<[InboundEmail, boolean]> {
+    const attributes = {
+      messageId: message.messageId || null,
       fromEmail: message.fromEmail,
       fromName: message.fromName ?? null,
       toEmail: message.toEmail,
@@ -642,23 +653,59 @@ export default class InboundEmailService {
       bodyText: message.bodyText ?? null,
       bodyHtml: message.bodyHtml ? this.sanitizeHtml(message.bodyHtml) : null,
       rawHeaders: message.rawHeaders ? JSON.stringify(message.rawHeaders) : null,
-      status: 'pending',
+      status: 'pending' as const,
       adapter,
-    })
+    }
+
+    if (attributes.messageId) {
+      const existing = await InboundEmail.query().where('message_id', attributes.messageId).first()
+      if (existing) return [existing, await this.reclaim(existing, attributes)]
+    }
+
+    try {
+      return [await InboundEmail.create(attributes), true]
+    } catch (error) {
+      // A concurrent delivery of the same Message-ID logged it first.
+      const existing = attributes.messageId
+        ? await InboundEmail.query().where('message_id', attributes.messageId).first()
+        : null
+      if (!existing) throw error
+      return [existing, false]
+    }
   }
 
   /**
-   * Check for duplicate message ID.
+   * Claim a record back for another attempt: one that failed, or one left
+   * pending for longer than STALE_PENDING_MINUTES (its process most likely
+   * died). A record that already has a ticket is never claimed, so a retry
+   * cannot open a second ticket or post a second reply. A failed record is
+   * claimed by moving it out of `failed` in one update, so concurrent
+   * retries cannot both claim it.
    */
-  protected async isDuplicate(messageId: string, excludeId: number): Promise<boolean> {
-    const existing = await InboundEmail.query()
-      .where('message_id', messageId)
-      .whereNot('id', excludeId)
-      .where('status', 'processed')
-      .first()
-    return !!existing
-  }
+  protected async reclaim(
+    existing: InboundEmail,
+    attributes: Partial<InboundEmail>
+  ): Promise<boolean> {
+    if (existing.ticketId !== null && existing.ticketId !== undefined) return false
 
+    if (existing.status === 'failed') {
+      const result: unknown = await InboundEmail.query()
+        .where('id', existing.id)
+        .where('status', 'failed')
+        .whereNull('ticket_id')
+        .update({ status: 'pending' })
+      if (Number(Array.isArray(result) ? result[0] : result) !== 1) return false
+    } else if (existing.status === 'pending') {
+      const staleBefore = DateTime.now().minus({ minutes: STALE_PENDING_MINUTES })
+      if (!existing.updatedAt || existing.updatedAt > staleBefore) return false
+    } else {
+      return false
+    }
+
+    existing.merge({ ...attributes, status: 'pending', errorMessage: null, processedAt: null })
+    await existing.save()
+    return true
+  }
   /**
    * Store inbound email attachments.
    */
