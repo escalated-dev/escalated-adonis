@@ -391,7 +391,9 @@ test.group('Agent reply by email', (group) => {
     assert.equal(result.errorMessage, 'not_authenticated')
   })
 
-  test('missing SES verdicts are rejected as setup unfinished even with trusted header servers', async ({ assert }) => {
+  test('missing SES verdicts are rejected as setup unfinished even with trusted header servers', async ({
+    assert,
+  }) => {
     const target = await ticket()
     const message = await agentEmail(await agentAddress(target.id), { authentication: null })
     const result = await processInbound(message, 'ses')
