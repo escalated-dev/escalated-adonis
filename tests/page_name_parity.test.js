@@ -53,13 +53,7 @@ const KNOWN_BLANK = []
  * screens but screens waiting for a release. The last test fails as soon as a
  * listed page ships, so the entry is removed with the bump.
  */
-const PENDING_FRONTEND_RELEASE = [
-  // MCP server pages (escalated-dev/escalated#280).
-  'Escalated/Admin/Settings/Mcp',
-  'Escalated/Agent/ConnectAiAssistant',
-  // AI assist settings (escalated-dev/escalated#281).
-  'Escalated/Admin/Settings/AiAssist',
-]
+const PENDING_FRONTEND_RELEASE = []
 
 /**
  * Pages the frontend ships that this package does not render yet, so a page
