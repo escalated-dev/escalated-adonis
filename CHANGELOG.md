@@ -8,6 +8,8 @@ AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by em
 
 The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later. Run Lucid migrations 0076 and 0077 for AI storage and the API token kind.
 
+The page contract tests now use frontend 0.12.14 and check that the AI and MCP screens resolve.
+
 SES verifies the SNS signature. Staff access is checked on bearer-token use, including attachment downloads, which reject MCP tokens. Mentions go to eligible staff, and internal notes stay out of ticket email.
 
 The two ticket-mail switches below control recipient mail. The Adonis workflow `send_notification` action writes to the log.
