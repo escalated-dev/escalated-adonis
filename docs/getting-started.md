@@ -2,6 +2,7 @@
 
 ## Requirements
 
+- `@escalated-dev/escalated` 0.12.14 or later for the shared agent and admin pages
 - AdonisJS v7 (Core ^7.0)
 - @adonisjs/lucid ^22.0
 - @adonisjs/auth ^10.0

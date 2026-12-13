@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.7.15] - 2026-12-12
+
+AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) are off by default. Enable each separately in the admin settings.
+
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later. Run Lucid migrations 0076 and 0077 for AI storage and the API token kind.
+
+SES verifies the SNS signature. Staff access is checked on bearer-token use, including attachment downloads, which reject MCP tokens. Mentions go to eligible staff, and internal notes stay out of ticket email.
+
+The two ticket-mail switches below control recipient mail. The Adonis workflow `send_notification` action writes to the log.
+
 ### Upgrading
 - Run `node ace migration:run`: migration 0076 adds `escalated_ai_connections` and `escalated_ai_requests`. Nothing else changes until an admin turns AI assist on.
 - Run `node ace migration:run`: migration 0077 adds a nullable `kind` column to `escalated_api_tokens`. Existing tokens keep working unchanged, and nothing else changes until an admin turns the MCP server on.

@@ -173,6 +173,8 @@
 
 ## Quick start
 
+The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
+
 ```bash
 npm install @escalated-dev/escalated-adonis
 npm install @escalated-dev/escalated
