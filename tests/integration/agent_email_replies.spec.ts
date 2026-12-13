@@ -189,10 +189,10 @@ test.group('Agent reply by email', (group) => {
     }
   }
 
-  async function processInbound(message: Record<string, unknown>) {
+  async function processInbound(message: Record<string, unknown>, adapter = 'postmark') {
     const { default: InboundEmailService } =
       await import('../../src/services/inbound_email_service.js')
-    const result = await new InboundEmailService().process(message as any, 'postmark')
+    const result = await new InboundEmailService().process(message as any, adapter)
     await settle()
     return result
   }
@@ -389,6 +389,15 @@ test.group('Agent reply by email', (group) => {
 
     assert.equal(result.status, 'rejected')
     assert.equal(result.errorMessage, 'not_authenticated')
+  })
+
+  test('missing SES verdicts are rejected as setup unfinished even with trusted header servers', async ({ assert }) => {
+    const target = await ticket()
+    const message = await agentEmail(await agentAddress(target.id), { authentication: null })
+    const result = await processInbound(message, 'ses')
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.errorMessage, 'authentication_not_configured')
+    assert.lengthOf(await replies(target.id), 0)
   })
 
   test('SES verdicts count with no trusted authserv-id configured', async ({ assert }) => {
