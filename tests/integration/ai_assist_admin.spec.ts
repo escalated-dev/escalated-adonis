@@ -2,7 +2,7 @@ import { test } from '@japa/runner'
 import { InertiaClient, testApp, type TestApp, type Visit } from './helpers/app.js'
 import { TEST_USERS, type TestUser } from './fixtures/user.js'
 import { getConfig } from '../../src/helpers/config.js'
-import { aiHttp } from '../../src/services/ai/ai_drivers.js'
+import { aiHttp, OpenAiCompatibleDriver } from '../../src/services/ai/ai_drivers.js'
 import {
   AI_SETTING_KEYS,
   aiSetting,
@@ -400,6 +400,23 @@ test.group('AI assist: admin settings', (group) => {
     assert.equal(
       response.body.message,
       'The provider answered 404: The model `gpt-nope` does not exist'
+    )
+  })
+
+  test('declines a provider response above the byte limit', async ({ assert }) => {
+    class SmallResponseDriver extends OpenAiCompatibleDriver {
+      protected readonly maxResponseBytes = 4
+    }
+    respond = () => ({ json: { data: [] } })
+    await assert.rejects(
+      () =>
+        new SmallResponseDriver().models({
+          driver: 'openai_compatible',
+          baseUrl: 'https://provider.example',
+          apiKey: '',
+          model: '',
+        }),
+      /size limit/
     )
   })
 

@@ -403,7 +403,7 @@ export default class InboundEmailService {
       const result = evaluateSenderAuthentication(
         message.authentication,
         fromDomain,
-        await trustedAuthservIds()
+        inboundEmail.adapter === 'ses' ? [] : await trustedAuthservIds()
       )
       if (result !== RESULT_PASS) {
         await this.rejectAgentReply(

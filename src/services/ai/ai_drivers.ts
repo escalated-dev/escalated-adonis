@@ -87,6 +87,8 @@ interface ProviderResponse {
 }
 
 abstract class HttpDriver implements AiDriver {
+  protected readonly maxResponseBytes: number = 8 * 1024 * 1024
+
   abstract complete(
     target: AiTarget,
     system: string,
@@ -131,8 +133,9 @@ abstract class HttpDriver implements AiDriver {
 
     let text = ''
     try {
-      text = await response.text()
-    } catch {
+      text = await readProviderBody(response, this.maxResponseBytes)
+    } catch (error) {
+      if (error instanceof AiProviderError) throw error
       text = ''
     }
     let json: any = null
@@ -466,6 +469,28 @@ export class AnthropicDriver extends HttpDriver {
 }
 
 /** The driver for a connection's driver name. */
+async function readProviderBody(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) return ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let bytes = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return text + decoder.decode()
+      bytes += value.byteLength
+      if (bytes > maxBytes) {
+        await reader.cancel()
+        throw new AiProviderError('The provider response exceeded the size limit.')
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export function aiDriverFor(driver: string): AiDriver {
   if (driver === AI_DRIVER_OPENAI_COMPATIBLE) return new OpenAiCompatibleDriver()
   if (driver === AI_DRIVER_ANTHROPIC) return new AnthropicDriver()
