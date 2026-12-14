@@ -20,6 +20,8 @@ export default class AdminApiTokensController {
         return {
           id: token.id,
           name: token.name,
+          kind: token.kind,
+          extension_id: token.extensionId,
           user_name: owner?.name ?? owner?.fullName ?? null,
           user_email: owner?.email ?? null,
           abilities: token.abilities,

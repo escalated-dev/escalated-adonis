@@ -31,6 +31,9 @@ export default class ApiToken extends EscalatedBaseModel {
   @column()
   declare kind: string | null
 
+  @column()
+  declare extensionId: string | null
+
   @column({
     prepare: (value: any) => (value ? JSON.stringify(value) : null),
     consume: (value: any) =>
