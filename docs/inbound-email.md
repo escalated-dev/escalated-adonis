@@ -1,5 +1,21 @@
 # Inbound email
 
+## IMAP polling
+
+Install the optional packages with `npm install imapflow@^2.12.4 postal-mime@^4.2.1`.
+Enable inbound email and select IMAP in Admin > Settings. Enter the details of
+a dedicated mailbox. Select SSL for implicit TLS (typically port 993) or TLS
+for STARTTLS (typically port 143). Reenter the password when changing hosts.
+
+Schedule `node ace escalated:poll-imap` once per minute without overlap.
+There is no background poller unless you schedule the command. Each run reads
+up to 20 unread messages, including mail that predates configuration. Completed
+messages, rejections, spam and ignored mail are marked read. The command leaves
+failed or oversized messages (over 10 MiB) unread and exits with an error.
+No mail is deleted. The same [agent reply checks](agent-email-replies.md)
+apply as for webhooks. Only trust a receiving server that adds its own results
+and removes untrusted results claiming its identity.
+
 ## Inbound Email
 
 Enable inbound email processing by setting `inboundEmail.enabled: true` in your config, or by switching it on in Admin > Settings. Point your email provider's webhook to:

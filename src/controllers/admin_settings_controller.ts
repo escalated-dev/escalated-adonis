@@ -137,6 +137,16 @@ export default class AdminSettingsController {
     ])
 
     const sensitiveKeys = ['mailgun_signing_key', 'postmark_inbound_token', 'imap_password']
+    if (
+      data.imap_host !== undefined &&
+      (!data.imap_password || isMaskedSecret(data.imap_password))
+    ) {
+      const current = await inboundEmailSettings()
+      if (current.imapPassword && String(data.imap_host ?? '') !== current.imapHost) {
+        session.flash('error', 'Enter the password again when changing the IMAP host.')
+        return response.redirect().back()
+      }
+    }
     const prefix = String(data.ticket_reference_prefix ?? '')
 
     if (data.ticket_reference_prefix !== undefined && !this.isValidTicketReferencePrefix(prefix)) {
