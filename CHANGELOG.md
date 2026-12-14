@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.7.16] - 2026-12-14
+
+### Added
+
+- Connect a browser extension through agent consent, a single-use PKCE code and a revocable token.
+- Check staff API requests, mail retries, MCP and admin pages against the shared compatibility suite in CI.
+
+### Fixed
+
+- Keep the opening message visible in MCP ticket conversations with more than 100 replies and notes.
+- Reserve staff reply addresses even when email replies are disabled. A rejected reply cannot open a new customer ticket.
+- Apply host staff permissions to REST and MCP actions when built-in roles are off.
+- Limit AI provider responses to 8 MiB.
+
+### Upgrading
+
+- Run Lucid migration `0078_extension_consent`.
+- Use `@escalated-dev/escalated` 0.12.14 or later for the shared admin and agent pages.
+- To poll an IMAP mailbox, install `imapflow` and `postal-mime` and schedule `node ace escalated:poll-imap` without overlapping runs.
+- AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) remain off by default. Enable each separately in admin settings.
+- SES verifies the SNS signature. Staff access is checked on bearer-token use, including attachment downloads, which reject MCP tokens. Mentions go to eligible staff, and internal notes stay out of ticket email.
+- `notify_agents_by_email` and `notify_requesters_by_email` control recipient mail. The Adonis workflow `send_notification` action writes to the log.
+
 ## [0.7.15] - 2026-12-12
 
 AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) are off by default. Enable each separately in the admin settings.
