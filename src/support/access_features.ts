@@ -27,6 +27,8 @@ export const ACCESS_FEATURES: readonly AccessFeature[] = ['roles_permissions', '
 export interface AccessConfig {
   /** Enforce roles & permissions on every admin, agent and staff API route. */
   rolesPermissions?: boolean
+  /** Host grants for staff REST and MCP token owners when built-in roles are off. */
+  staffPermissions?: (userId: string | number) => string[] | Promise<string[]>
   /**
    * Two-factor authentication: staff with a confirmed TOTP enrolment pass the
    * Auth/TwoFactorChallenge page once per login before any admin or agent
@@ -55,6 +57,10 @@ function configured(key: keyof AccessConfig, envName: string): boolean {
   const value = access?.[key]
   if (value === undefined || value === null) return envFlag(envName)
   return value === true || value === ('true' as unknown)
+}
+
+export function hostStaffPermissions() {
+  return (getConfig() as { access?: AccessConfig }).access?.staffPermissions
 }
 
 export function rolesPermissionsEnabled(): boolean {

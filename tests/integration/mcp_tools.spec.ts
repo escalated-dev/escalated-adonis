@@ -725,6 +725,14 @@ test.group('MCP tools', (group) => {
     assert.equal(row.priority, 'low')
   })
 
+  test('honors host staff permissions with roles off', async ({ assert }) => {
+    setAccess({ staffPermissions: () => ['ticket.view', 'ticket.edit'] })
+    const row = await ticket({ status: 'open' })
+    const take = await call('update_ticket', { reference: row.reference, assign_to_me: true })
+    assert.isTrue(take.isError)
+    assert.include(take.content[0].text, 'ticket.assign')
+  })
+
   test('needs ticket.close to resolve and ticket.assign to take a ticket', async ({ assert }) => {
     await onlyPermissions(TEST_USERS.agent, ['ticket.view', 'ticket.edit'])
     const row = await ticket({ status: 'open' })
