@@ -707,16 +707,16 @@ test.group('Agent reply by email', (group) => {
     assert.lengthOf(allNotices(), 0)
   })
 
-  test("an agent address takes today's path while the feature is off", async ({ assert }) => {
+  test('reserves agent addresses while the feature is off', async ({ assert }) => {
     agentRepliesConfig({ enabled: false })
     const target = await ticket()
     const before = await ticketCount()
 
     const result = await processInbound(await agentEmail(await agentAddress(target.id)))
 
-    // Exactly as before this feature: an unrecognised address opens a ticket.
-    assert.equal(result.status, 'processed')
-    assert.equal(await ticketCount(), before + 1)
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.errorMessage, 'invalid_address')
+    assert.equal(await ticketCount(), before)
     assert.lengthOf(await replies(target.id), 0)
   })
 
@@ -731,7 +731,7 @@ test.group('Agent reply by email', (group) => {
     assert.lengthOf(await replies(target.id), 1)
   })
 
-  test('without a reply secret, an agent address takes the requester path', async ({ assert }) => {
+  test('reserves agent addresses without a reply secret', async ({ assert }) => {
     const target = await ticket()
     const address = await agentAddress(target.id)
     inbound({ replySecret: undefined })
@@ -739,8 +739,10 @@ test.group('Agent reply by email', (group) => {
 
     const result = await processInbound(await agentEmail(address))
 
-    assert.equal(result.status, 'processed')
-    assert.equal(await ticketCount(), before + 1)
+    assert.equal(result.status, 'rejected')
+    assert.equal(result.errorMessage, 'invalid_address')
+    assert.equal(await ticketCount(), before)
+    assert.lengthOf(await replies(target.id), 0)
   })
 
   // ---- Reopening ------------------------------------------------------------------

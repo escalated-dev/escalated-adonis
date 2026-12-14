@@ -314,17 +314,10 @@ export default class InboundEmailService {
   // -------------------------------------------------------------------------
 
   /**
-   * The agent Reply-To this message was sent to, if any. Only looked for
-   * while agent replies are on and a reply secret is set; otherwise such a
-   * message takes today's path. The shape is enough to claim the message:
-   * whether the MAC is valid is decided in processAgentReply, so a forged
-   * address is rejected rather than opening a ticket.
+   * Reserve old agent addresses even after the host turns off replies.
    */
   protected async agentReplyAddress(message: InboundMessage): Promise<string | null> {
-    if (!this.replySecret()) return null
-    const address = recipientAddresses(message).find((candidate) => isAgentReplyTo(candidate))
-    if (!address) return null
-    return (await agentRepliesEnabled()) ? address : null
+    return recipientAddresses(message).find((candidate) => isAgentReplyTo(candidate)) ?? null
   }
 
   /**
@@ -357,7 +350,7 @@ export default class InboundEmailService {
     inboundEmail: InboundEmail
   ): Promise<void> {
     const verified = verifyAgentReplyTo(address, this.replySecret())
-    if (!verified) {
+    if (!verified || !(await agentRepliesEnabled())) {
       await this.rejectAgentReply(inboundEmail, REJECT_INVALID_ADDRESS)
       return
     }
