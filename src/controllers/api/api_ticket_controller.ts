@@ -1,5 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { attachmentDownloadUrl } from '../../support/attachment_access.js'
+import { DateTime } from 'luxon'
+import { assignableAgents, ticketAssignee } from '../../support/assignable_agents.js'
 import Ticket from '../../models/ticket.js'
 import type Tag from '../../models/tag.js'
 import Macro from '../../models/macro.js'
@@ -41,16 +43,49 @@ export default class ApiTicketController {
       'tag_ids',
       'sort_by',
       'sort_dir',
+      'page',
+      'open',
+      'updated_since',
       'per_page',
       'following',
     ])
 
+    for (const key of ['page', 'per_page'] as const) {
+      const value = filters[key]
+      if (value === undefined) continue
+      if (
+        !/^\d+$/.test(String(value)) ||
+        Number(value) < 1 ||
+        Number(value) > (key === 'per_page' ? 100 : 2147483647)
+      ) {
+        return ctx.response.unprocessableEntity({
+          message: 'Validation failed.',
+          errors: { [key]: ['Invalid pagination value.'] },
+        })
+      }
+      filters[key] = Number(value)
+    }
+    if (
+      filters.updated_since !== undefined &&
+      (typeof filters.updated_since !== 'string' ||
+        !DateTime.fromISO(filters.updated_since).isValid)
+    ) {
+      return ctx.response.unprocessableEntity({
+        message: 'Validation failed.',
+        errors: { updated_since: ['Invalid date.'] },
+      })
+    }
     const user = (ctx as any).auth?.user ?? null
     const tickets = await this.ticketService.list(filters, filters.following ? user : null)
     await Ticket.withCustomStatuses(tickets.all())
 
     return ctx.response.json({
-      data: tickets.all().map((ticket: Ticket) => this.formatTicketCollection(ticket)),
+      data: await Promise.all(
+        tickets.all().map(async (ticket: Ticket) => ({
+          ...this.formatTicketCollection(ticket),
+          assignee: await ticketAssignee(ticket),
+        }))
+      ),
       meta: {
         current_page: tickets.currentPage,
         last_page: tickets.lastPage,
@@ -106,6 +141,8 @@ export default class ApiTicketController {
       requesterTicketCount,
       relatedTickets,
     })
+    data.is_following = await ticket.isFollowedBy((ctx as any).auth.user.id)
+    data.followers_count = await ticket.followersCount()
     data.custom_actions = this.customActionsForTicket(ticket, (ctx as any).auth?.user)
 
     return ctx.response.json({ data })
@@ -227,7 +264,7 @@ export default class ApiTicketController {
       data: {
         id: reply.id,
         body: reply.body,
-        is_internal_note: reply.isInternalNote,
+        is_internal_note: Boolean(reply.isInternalNote),
         author: { id: user.id, name: user.name ?? user.fullName ?? '' },
         created_at: reply.createdAt.toISO(),
       },
@@ -251,10 +288,12 @@ export default class ApiTicketController {
     }
 
     try {
-      await this.ticketService.changeStatus(ticket, status as TicketStatus, user)
+      if (ticket.status !== status)
+        await this.ticketService.changeStatus(ticket, status as TicketStatus, user)
     } catch (error: any) {
       return ctx.response.unprocessableEntity({
         message: error.message,
+        errors: { status: [error.message] },
       })
     }
 
@@ -304,7 +343,14 @@ export default class ApiTicketController {
       })
     }
 
-    await this.assignmentService.assign(ticket, agentId, user)
+    const eligible = await assignableAgents(ticket)
+    const candidate = eligible.find((a) => String(a.id) === String(agentId))
+    if (!candidate)
+      return ctx.response.unprocessableEntity({
+        message: 'Validation failed.',
+        errors: { agent_id: ['Select an eligible agent.'] },
+      })
+    await this.assignmentService.assign(ticket, candidate.id, user)
 
     return ctx.response.json({ message: 'Ticket assigned.' })
   }
@@ -386,7 +432,6 @@ export default class ApiTicketController {
   async destroy(ctx: HttpContext) {
     const ticket = (ctx as any).escalatedTicket as Ticket
 
-    const { DateTime } = await import('luxon')
     ticket.deletedAt = DateTime.now()
     await ticket.save()
 
@@ -417,7 +462,7 @@ export default class ApiTicketController {
         name: ticket.requesterName,
         email: ticket.requesterEmail,
       },
-      assignee: null, // Assignee is loaded separately via user model
+
       department: ticket.department
         ? {
             id: ticket.department.id,
@@ -427,8 +472,9 @@ export default class ApiTicketController {
       is_live_chat: ticket.isLiveChat,
       is_snoozed: ticket.isSnoozed,
       last_reply_at: ticket.lastReplyAt,
+      last_customer_reply_at: ticket.lastCustomerActivityAt?.toISO() ?? null,
       last_reply_author: ticket.lastReplyAuthor,
-      sla_breached: ticket.slaFirstResponseBreached || ticket.slaResolutionBreached,
+      sla_breached: Boolean(ticket.slaFirstResponseBreached || ticket.slaResolutionBreached),
       created_at: ticket.createdAt.toISO(),
       updated_at: ticket.updatedAt.toISO(),
     }
@@ -462,12 +508,16 @@ export default class ApiTicketController {
       priority: ticket.priority,
       priority_label: PRIORITY_LABELS[ticket.priority as TicketPriority] ?? ticket.priority,
       channel: ticket.channel,
-      metadata: ticket.metadata,
+      metadata: ticket.metadata ?? null,
+      external_reference: ticket.metadata?.external_reference ?? null,
+      sla_breached: Boolean(ticket.slaFirstResponseBreached || ticket.slaResolutionBreached),
       requester: {
+        kind: ticket.contactId ? 'contact' : ticket.requesterId ? 'user' : 'guest',
+        id: ticket.contactId ?? ticket.requesterId ?? null,
         name: ticket.requesterName,
         email: ticket.requesterEmail,
       },
-      assignee: null,
+      assignee: await ticketAssignee(ticket),
       department: ticket.department
         ? {
             id: ticket.department.id,
@@ -486,8 +536,8 @@ export default class ApiTicketController {
         (ticket.replies ?? []).map(async (r: any) => ({
           id: r.id,
           body: r.body,
-          is_internal_note: r.isInternalNote,
-          is_pinned: r.isPinned ?? false,
+          is_internal_note: Boolean(r.isInternalNote),
+          is_pinned: Boolean(r.isPinned),
           author: null, // Author loaded separately via user model
           attachments: await Promise.all(
             (r.attachments ?? []).map(async (a: any) => ({
@@ -506,6 +556,7 @@ export default class ApiTicketController {
         ticket.activities?.map((a: any) => ({
           id: a.id,
           type: a.type,
+          description: a.description ?? a.type,
           causer: null, // Causer loaded separately via user model
           created_at: a.createdAt.toISO(),
           created_at_human: a.createdAt.toRelative() ?? a.createdAt.toISO(),
@@ -513,13 +564,14 @@ export default class ApiTicketController {
       sla: {
         first_response_due_at: ticket.firstResponseDueAt?.toISO() ?? null,
         first_response_at: ticket.firstResponseAt?.toISO() ?? null,
-        first_response_breached: ticket.slaFirstResponseBreached,
+        first_response_breached: Boolean(ticket.slaFirstResponseBreached),
         resolution_due_at: ticket.resolutionDueAt?.toISO() ?? null,
-        resolution_breached: ticket.slaResolutionBreached,
+        resolution_breached: Boolean(ticket.slaResolutionBreached),
       },
       is_live_chat: ticket.isLiveChat,
       is_snoozed: ticket.isSnoozed,
       last_reply_at: ticket.lastReplyAt,
+      last_customer_reply_at: ticket.lastCustomerActivityAt?.toISO() ?? null,
       last_reply_author: ticket.lastReplyAuthor,
       resolved_at: ticket.resolvedAt?.toISO() ?? null,
       closed_at: ticket.closedAt?.toISO() ?? null,

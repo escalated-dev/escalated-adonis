@@ -72,7 +72,16 @@ export default class BrowserExtensionsController {
   async meta(ctx: HttpContext) {
     ctx.response.header('Vary', 'Authorization').header('Cache-Control', 'no-store')
     const enabled = isUiEnabled()
-    const features = ['tickets.create', 'tickets.macro', 'auth.revoke']
+    const features = [
+      'tickets.create',
+      'tickets.macro',
+      'tickets.updated_since',
+      'tickets.last_customer_reply_at',
+      'tickets.open_filter',
+      'macros',
+      'canned_responses',
+      'auth.revoke',
+    ]
     if (enabled) features.push('auth.exchange')
     return ctx.response.json({
       backend: 'adonis',
