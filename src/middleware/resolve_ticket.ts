@@ -11,10 +11,13 @@ export default class ResolveTicket {
     const ticketParam = ctx.params.ticket
 
     if (ticketParam) {
-      const ticket = await Ticket.query()
+      const query = Ticket.query()
         .where('reference', ticketParam)
         .orWhere('id', Number.isNaN(Number(ticketParam)) ? 0 : Number(ticketParam))
-        .firstOrFail()
+      const ticket = ctx.route?.name?.startsWith('escalated.api.')
+        ? await query.first()
+        : await query.firstOrFail()
+      if (!ticket) return ctx.response.notFound({ message: 'Ticket not found.' })
 
       // Store the resolved ticket on the context for controllers to access
       ;(ctx as any).escalatedTicket = ticket

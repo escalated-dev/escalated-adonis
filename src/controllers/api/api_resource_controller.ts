@@ -37,7 +37,7 @@ export default class ApiResourceController {
         id: d.id,
         name: d.name,
         description: d.description,
-        is_active: d.isActive,
+        is_active: Boolean(d.isActive),
       })),
     })
   }

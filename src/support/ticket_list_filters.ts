@@ -80,6 +80,10 @@ export async function applyListFilters(
     }
   }
 
+  if (typeof filters.updated_since === 'string') {
+    const since = DateTime.fromISO(filters.updated_since)
+    if (since.isValid) query.where('updated_at', '>=', sqlTime(query, since))
+  }
   if (flag(filters, 'open')) {
     query.whereNotIn('status', ['resolved', 'closed'])
   }
