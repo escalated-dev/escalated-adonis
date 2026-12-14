@@ -76,6 +76,7 @@ export async function inboundEmailSettings(): Promise<InboundEmailSettings> {
   const inbound = getConfig().inboundEmail
   const port = await savedOr('imap_port', inbound?.imap?.port ?? 993)
   const parsedPort = Number.parseInt(port, 10)
+  const imapHost = await savedOr('imap_host', inbound?.imap?.host ?? '')
 
   return {
     enabled: await inboundEmailEnabled(),
@@ -85,11 +86,15 @@ export async function inboundEmailSettings(): Promise<InboundEmailSettings> {
     postmarkInboundToken: await postmarkInboundToken(),
     sesRegion: await savedOr('ses_region', inbound?.ses?.region ?? 'us-east-1'),
     sesTopicArn: await sesTopicArn(),
-    imapHost: await savedOr('imap_host', inbound?.imap?.host ?? ''),
+    imapHost,
     imapPort: Number.isFinite(parsedPort) ? parsedPort : 993,
     imapEncryption: await savedOr('imap_encryption', inbound?.imap?.encryption ?? 'ssl'),
     imapUsername: await savedOr('imap_username', inbound?.imap?.username ?? ''),
-    imapPassword: await savedOr('imap_password', inbound?.imap?.password ?? ''),
+    // Never forward the host application's password to a different server.
+    imapPassword: await savedOr(
+      'imap_password',
+      imapHost === inbound?.imap?.host ? inbound.imap.password : ''
+    ),
     imapMailbox: await savedOr('imap_mailbox', inbound?.imap?.mailbox ?? 'INBOX'),
   }
 }

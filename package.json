@@ -73,13 +73,21 @@
     "@adonisjs/lucid": "^22.0.0",
     "@adonisjs/mail": "^10.0.0",
     "@adonisjs/transmit": "^3.0.0",
-    "adm-zip": "^0.6.1"
+    "adm-zip": "^0.6.1",
+    "imapflow": "^2.12.4",
+    "postal-mime": "^4.2.1"
   },
   "peerDependenciesMeta": {
     "@adonisjs/transmit": {
       "optional": true
     },
     "adm-zip": {
+      "optional": true
+    },
+    "imapflow": {
+      "optional": true
+    },
+    "postal-mime": {
       "optional": true
     }
   },
@@ -103,8 +111,10 @@
     "adm-zip": "^0.6.1",
     "better-sqlite3": "^13.2.0",
     "eslint": "^10.16.0",
+    "imapflow": "^2.12.4",
     "mysql2": "^3.26.1",
     "pg": "^8.23.1",
+    "postal-mime": "^4.2.1",
     "prettier": "^3.10.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3"

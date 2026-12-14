@@ -206,6 +206,17 @@
       "filePath": "run_plugin_cron_command.js"
     },
     {
+      "commandName": "escalated:poll-imap",
+      "description": "Poll the configured IMAP mailbox for unread support email",
+      "help": "",
+      "namespace": "escalated",
+      "aliases": [],
+      "flags": [],
+      "args": [],
+      "options": { "startApp": true },
+      "filePath": "poll_imap_command.js"
+    },
+    {
       "commandName": "escalated:purge-expired",
       "description": "Purge expired data based on the configured retention policies",
       "help": [

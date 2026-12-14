@@ -50,6 +50,13 @@ test.group('Ace commands', (group) => {
 
   // ---- Loading ----------------------------------------------------------------
 
+  test('polling exits without a mailbox when IMAP is disabled', async ({ assert }) => {
+    const ace = await kernel()
+    const command = await ace.exec('escalated:poll-imap', [])
+    assert.equal(command.exitCode, 0, JSON.stringify(logs(ace)))
+    assert.isTrue(logs(ace).some((message) => message.includes('IMAP polling is disabled')))
+  })
+
   test('ace runs a package command through the loader the rcFile registers', async ({ assert }) => {
     const ace = await kernel()
 

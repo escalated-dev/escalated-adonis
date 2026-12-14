@@ -89,6 +89,7 @@ Where each provider's results come from (all three now pass the message's header
 | SES | The receipt verdicts in the SNS notification (`receipt.spfVerdict`, `dkimVerdict`, `dmarcVerdict`). The SPF domain is the envelope sender (`mail.source`); a DKIM domain is known only when the message has exactly one `DKIM-Signature`, so in practice SES replies pass on DMARC. |
 | Postmark | The first `Authentication-Results` in the payload's `Headers` list. |
 | Mailgun | The first `Authentication-Results` in `message-headers`. |
+| [IMAP](inbound-email.md#imap-polling) | The first `Authentication-Results` header in the original message. |
 
 ### Setting up sender checks
 

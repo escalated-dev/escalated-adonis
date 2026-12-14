@@ -54,7 +54,10 @@ test.group('Stored secrets are never serialized', (group) => {
     await running.db.from('escalated_import_jobs').delete()
     await running.db.from('escalated_two_factor').delete()
     await running.db.from('escalated_api_tokens').delete()
-    await running.db.from('escalated_settings').whereIn('key', INBOUND_KEYS).delete()
+    await running.db
+      .from('escalated_settings')
+      .whereIn('key', [...INBOUND_KEYS, 'imap_host'])
+      .delete()
     await stampSettings()
   })
 
@@ -363,6 +366,15 @@ test.group('Stored secrets are never serialized', (group) => {
       data: { ...settings, mailgun_signing_key: 'mgk-rotated' },
     })
     assert.equal(await setting('mailgun_signing_key'), 'mgk-rotated')
+  })
+
+  test('changing IMAP hosts requires a fresh password', async ({ assert }) => {
+    await setSetting('imap_host', 'mail.example.org')
+    await setSetting('imap_password', 'stored')
+    await client.visit('POST', `${ADMIN}/settings`, {
+      data: { imap_host: 'other.example.org', imap_password: '********' },
+    })
+    assert.equal(await setting('imap_host'), 'mail.example.org')
   })
 
   // --- Two-factor and API tokens ---------------------------------------------
