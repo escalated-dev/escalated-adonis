@@ -32,10 +32,13 @@ setInterval(() => {
 export default class ApiRateLimit {
   async handle(ctx: HttpContext, next: NextFn) {
     const apiToken = (ctx as any).apiToken
-    const key = `escalated_api:${apiToken ? apiToken.id : ctx.request.ip()}`
+    const exchange = ctx.route?.name === 'escalated.api.auth.exchange'
+    const key = exchange
+      ? 'exchange:' + ctx.request.ip()
+      : `escalated_api:${apiToken ? apiToken.id : ctx.request.ip()}`
 
     const config = getConfig() as any
-    const maxAttempts = config.api?.rateLimit ?? 60
+    const maxAttempts = exchange ? 10 : (config.api?.rateLimit ?? 60)
     const windowMs = 60_000
 
     const now = Date.now()

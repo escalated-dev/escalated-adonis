@@ -317,6 +317,48 @@
     "handler": "McpController#handle"
   },
   {
+    "name": "escalated.api.meta",
+    "pattern": "/support/api/v1/meta",
+    "methods": ["GET", "HEAD"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "apiRateLimit"
+    ],
+    "handler": "ExtensionController#meta"
+  },
+  {
+    "name": "escalated.api.auth.exchange",
+    "pattern": "/support/api/v1/auth/exchange",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "apiRateLimit"
+    ],
+    "handler": "ExtensionController#exchange"
+  },
+  {
+    "name": "escalated.api.auth.revoke",
+    "pattern": "/support/api/v1/auth/revoke",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "apiRateLimit"
+    ],
+    "handler": "ExtensionController#revoke"
+  },
+  {
     "name": "escalated.api.auth.validate",
     "pattern": "/support/api/v1/auth/validate",
     "methods": ["POST"],
@@ -1093,6 +1135,101 @@
       "resolveTicket"
     ],
     "handler": "SatisfactionRatingController#store"
+  },
+  {
+    "name": "escalated.agent.extensions.connect",
+    "pattern": "/support/agent/connect-extension",
+    "methods": ["GET", "HEAD"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "router:anonymous",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "ExtensionController#connect"
+  },
+  {
+    "name": "escalated.agent.extensions.approve",
+    "pattern": "/support/agent/connect-extension/approve",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "router:anonymous",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "ExtensionController#approve"
+  },
+  {
+    "name": "escalated.agent.extensions.deny",
+    "pattern": "/support/agent/connect-extension/deny",
+    "methods": ["POST"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "router:anonymous",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "ExtensionController#deny"
+  },
+  {
+    "name": "escalated.agent.extensions.index",
+    "pattern": "/support/agent/browser-extensions",
+    "methods": ["GET", "HEAD"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "router:anonymous",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "ExtensionController#index"
+  },
+  {
+    "name": "escalated.agent.extensions.destroy",
+    "pattern": "/support/agent/browser-extensions/:id",
+    "methods": ["DELETE"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "router:anonymous",
+      "auth",
+      "ensureIsAgent",
+      "requireTwoFactor",
+      "enforceRoutePermissions",
+      "ticketAccess"
+    ],
+    "handler": "ExtensionController#destroy"
   },
   {
     "name": "escalated.agent.dashboard",

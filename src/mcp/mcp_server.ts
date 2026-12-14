@@ -34,7 +34,7 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 let packageVersion: string | null = null
 
 /** This package's version, from its package.json (`dev` when it cannot be read). */
-function version(): string {
+export function version(): string {
   if (packageVersion !== null) return packageVersion
   packageVersion = 'dev'
   try {

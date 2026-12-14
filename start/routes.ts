@@ -105,6 +105,9 @@ const ApiAuthController = () => import('../src/controllers/api/api_auth_controll
 const ApiDashboardController = () => import('../src/controllers/api/api_dashboard_controller.js')
 const ApiTicketController = () => import('../src/controllers/api/api_ticket_controller.js')
 const McpController = () => import('../src/controllers/api/mcp_controller.js')
+import { extensionGuard } from '../src/middleware/extension_guard.js'
+
+const ExtensionController = () => import('../src/controllers/browser_extensions_controller.js')
 const AgentMcpConnectionController = () =>
   import('../src/controllers/agent_mcp_connection_controller.js')
 const AdminMcpSettingsController = () =>
@@ -393,6 +396,36 @@ async function registerUiRoutes(config: any) {
       middleware.ticketAccess(),
       middleware.recordCustomerPresence(),
     ])
+
+  if (config.api?.enabled) {
+    router
+      .group(() => {
+        router
+          .get('/connect-extension', [ExtensionController, 'connect'])
+          .as('escalated.agent.extensions.connect')
+        router
+          .post('/connect-extension/approve', [ExtensionController, 'approve'])
+          .as('escalated.agent.extensions.approve')
+        router
+          .post('/connect-extension/deny', [ExtensionController, 'deny'])
+          .as('escalated.agent.extensions.deny')
+        router
+          .get('/browser-extensions', [ExtensionController, 'index'])
+          .as('escalated.agent.extensions.index')
+        router
+          .delete('/browser-extensions/:id', [ExtensionController, 'destroy'])
+          .as('escalated.agent.extensions.destroy')
+      })
+      .prefix(`${prefix}/agent`)
+      .use([
+        extensionGuard,
+        ...adminMiddleware,
+        middleware.ensureIsAgent(),
+        middleware.requireTwoFactor(),
+        middleware.enforceRoutePermissions(),
+        middleware.ticketAccess(),
+      ])
+  }
 
   // ---- Agent Routes ----
   router
@@ -1642,6 +1675,17 @@ export function registerMcpRoutes(config: any) {
 export function registerApiRoutes(config: any) {
   const apiPrefix = config.api?.prefix ?? 'support/api/v1'
   const middleware = escalatedMiddleware(router)
+
+  router
+    .group(() => {
+      router.get('/meta', [ExtensionController, 'meta']).as('escalated.api.meta')
+      router
+        .post('/auth/exchange', [ExtensionController, 'exchange'])
+        .as('escalated.api.auth.exchange')
+      router.post('/auth/revoke', [ExtensionController, 'revoke']).as('escalated.api.auth.revoke')
+    })
+    .prefix(apiPrefix)
+    .use([middleware.apiRateLimit()])
 
   // Agent API: the token needs the `agent` ability, and its owner must be an
   // agent or an admin.
