@@ -109,7 +109,7 @@ export default class TicketPresenter {
 
     const requester = await this.requester(ticket)
     const messages: Array<Record<string, unknown>> = []
-    if (total <= MAX_MESSAGES && String(ticket.description ?? '').trim() !== '') {
+    if (String(ticket.description ?? '').trim() !== '') {
       messages.push({
         id: null,
         type: 'message',

@@ -331,6 +331,27 @@ test.group('MCP tools', (group) => {
 
   // ---- get_ticket ------------------------------------------------------------------
 
+  test('keeps the opening message before the latest 100 replies', async ({ assert }) => {
+    const row = await ticket({ description: 'Original question' })
+    const { default: Reply } = await import('../../src/models/reply.js')
+    const rows = Array.from({ length: 101 }, (_, i) => ({
+      ticketId: row.id,
+      authorId: TEST_USERS.agent.id,
+      body: `Reply ${i}`,
+      type: 'reply' as const,
+      isInternalNote: false,
+    }))
+    await Reply.createMany(rows)
+
+    const { structuredContent: data } = await call('get_ticket', { reference: row.reference })
+    assert.isNull(data.messages[0].id)
+    assert.deepEqual(
+      data.messages.map((m: { body: string }) => m.body),
+      ['Original question', ...rows.slice(1).map((r) => r.body)]
+    )
+    assert.equal(data.messages_omitted, 1)
+  })
+
   test('reads a ticket with its conversation in order and internal notes marked', async ({
     assert,
   }) => {
