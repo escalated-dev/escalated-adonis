@@ -15,7 +15,7 @@
 */
 
 import { escalatedDb } from '../helpers/config.js'
-import { rolesPermissionsEnabled } from './access_features.js'
+import { hostStaffPermissions, rolesPermissionsEnabled } from './access_features.js'
 
 type UserId = number | string
 
@@ -32,6 +32,16 @@ export async function userPermissions(userId: UserId | null | undefined): Promis
     .distinct('p.slug')
 
   return rows.map((row: { slug: string }) => row.slug).sort()
+}
+
+/** Token grants for both staff REST and MCP. No resolver preserves the existing staff gate. */
+export async function tokenPermissions(userId: UserId | undefined): Promise<string[] | null> {
+  if (rolesPermissionsEnabled()) return userPermissions(userId)
+  const resolve = hostStaffPermissions()
+  if (!resolve) return null
+  if (userId === undefined || userId === null || userId === '') return []
+  const granted = await resolve(userId)
+  return Array.isArray(granted) ? granted : []
 }
 
 export async function userHasPermission(

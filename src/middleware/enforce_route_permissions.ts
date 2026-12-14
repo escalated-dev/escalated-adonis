@@ -1,13 +1,12 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
-import { rolesPermissionsEnabled } from '../support/access_features.js'
+import { hostStaffPermissions, rolesPermissionsEnabled } from '../support/access_features.js'
 import { requiredPermissions } from '../support/route_permissions.js'
-import { userPermissions } from '../support/permissions.js'
+import { tokenPermissions } from '../support/permissions.js'
 
 /**
  * Requires the route's permission (src/support/route_permissions.ts) from the
- * user's roles while roles & permissions is switched on. Does nothing while
- * it is off.
+ * user's roles or, for staff API tokens with roles off, the host resolver.
  *
  * Runs after the admin/agent gate or the API token middleware, so the gates
  * still decide who reaches the area at all; this adds the permission on top.
@@ -16,7 +15,10 @@ import { userPermissions } from '../support/permissions.js'
  */
 export default class EnforceRoutePermissions {
   async handle(ctx: HttpContext, next: NextFn) {
-    if (!rolesPermissionsEnabled()) {
+    if (
+      !rolesPermissionsEnabled() &&
+      !(ctx.route?.name?.startsWith('escalated.api.') && hostStaffPermissions())
+    ) {
       return next()
     }
 
@@ -34,7 +36,7 @@ export default class EnforceRoutePermissions {
     }
 
     if (required.length > 0) {
-      const granted = await userPermissions(user.id)
+      const granted = (await tokenPermissions(user.id)) ?? []
       for (const slug of required) {
         if (!granted.includes(slug)) {
           return ctx.response.forbidden({

@@ -11,8 +11,7 @@ import ListCannedResponses from './tools/list_canned_responses.js'
 import AddInternalNote from './tools/add_internal_note.js'
 import ReplyToCustomer from './tools/reply_to_customer.js'
 import UpdateTicket from './tools/update_ticket.js'
-import { rolesPermissionsEnabled } from '../support/access_features.js'
-import { userPermissions } from '../support/permissions.js'
+import { tokenPermissions } from '../support/permissions.js'
 
 /** Newest first; the first is answered when the client asks for one not listed. */
 export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26'] as const
@@ -194,8 +193,8 @@ export default class McpServer {
     return visible
   }
 
-  /** null while roles & permissions is off. */
+  /** Use the same grants as staff REST for the token owner. */
   protected async grantedPermissions(user: any): Promise<string[] | null> {
-    return rolesPermissionsEnabled() ? userPermissions(user?.id) : null
+    return tokenPermissions(user?.id)
   }
 }

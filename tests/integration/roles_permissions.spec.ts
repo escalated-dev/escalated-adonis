@@ -473,6 +473,19 @@ test.group('Roles & permissions', (group) => {
     assert.notEqual(after.status, 'closed')
   })
 
+  test('honors host staff permissions for API tokens with roles off', async ({ assert }) => {
+    setAccess({ staffPermissions: (id) => (id === TEST_USERS.agent.id ? ['ticket.view'] : []) })
+    const token = await tokenFor(TEST_USERS.agent)
+    const ticket = await openTicket()
+    const list = await api('GET', '/tickets', token)
+    assert.equal(list.status, 200)
+    const assign = await api('POST', `/tickets/${ticket.reference}/assign`, token, {
+      agent_id: TEST_USERS.agent.id,
+    })
+    assert.equal(assign.status, 403)
+    assert.equal(assign.body.permission, 'ticket.assign')
+  })
+
   test("checks the API token owner's permissions", async ({ assert }) => {
     enforce()
     const token = await tokenFor(TEST_USERS.agent)
