@@ -1,4 +1,5 @@
 import { test } from '@japa/runner'
+import { DateTime } from 'luxon'
 import { InertiaClient, testApp, type TestApp } from './helpers/app.js'
 import { TEST_USERS } from './fixtures/user.js'
 import { getConfig } from '../../src/helpers/config.js'
@@ -294,6 +295,27 @@ test.group('Ticket notification email', (group) => {
   })
 
   // ---- Replies ---------------------------------------------------------------
+
+  test('reply mail resumes on a reopened chat ticket after the session ends', async ({
+    assert,
+  }) => {
+    await enable({ agents: true, requesters: true })
+    const { tickets } = await services()
+    const ticket = await openTicket()
+    take()
+    ticket.channel = 'chat'
+    await ticket.save()
+    await tickets.reply(ticket, AGENT as any, 'In chat')
+    await settle()
+    assert.deepEqual(take(), [])
+
+    ticket.chatEndedAt = DateTime.now()
+    ticket.status = 'open'
+    await ticket.save()
+    await tickets.reply(ticket, AGENT as any, 'Following up')
+    await settle()
+    assert.deepEqual(emails(take()), ['user3@example.test'])
+  })
 
   test("an agent's reply goes to the requester with the agent's words", async ({ assert }) => {
     await enable({ agents: true, requesters: true })

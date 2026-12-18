@@ -315,11 +315,13 @@ export default class Ticket extends EscalatedBaseModel {
 
   @computed()
   get isLiveChat(): boolean {
-    // A "live" chat ticket is one whose channel is chat and whose status
-    // hasn't been resolved/closed. (The earlier check for status === 'live'
-    // referred to a non-existent TicketStatus value â€” chat-session liveness
-    // lives on `ChatSession.status`, not on the ticket itself.)
-    return this.channel === 'chat' && this.status !== 'resolved' && this.status !== 'closed'
+    // Reopening a ticket does not restart the chat session.
+    return (
+      this.channel === 'chat' &&
+      !this.chatEndedAt &&
+      this.status !== 'resolved' &&
+      this.status !== 'closed'
+    )
   }
 
   @computed()

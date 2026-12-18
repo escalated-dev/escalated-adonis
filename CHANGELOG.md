@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Resume reply emails when a ticket is reopened after a chat has ended. Reopening a ticket no longer marks the conversation as a live chat.
+
 ## [0.7.16] - 2026-12-14
 
 ### Added
