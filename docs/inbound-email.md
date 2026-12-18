@@ -2,7 +2,7 @@
 
 ## IMAP polling
 
-Install the optional packages with `npm install imapflow@^2.12.4 postal-mime@^4.2.1`.
+Install the optional IMAP package with `npm install imapflow@^2.12.4`.
 Enable inbound email and select IMAP in Admin > Settings. Enter the details of
 a dedicated mailbox. Select SSL for implicit TLS (typically port 993) or TLS
 for STARTTLS (typically port 143). Reenter the password when changing hosts.
@@ -56,3 +56,22 @@ SNS posts with `Content-Type: text/plain`. The webhook reads the raw body, so th
 Escalated's own ticket email ([ticket email](ticket-email.md), off by default) sets the signed address as its Reply-To when `ESCALATED_INBOUND_REPLY_SECRET` is set. If you send other notification mail yourself, use the same key with `EmailThreadingService.buildSignedReplyTo(ticketId, domain, secret)` as its Reply-To. `From` can still be forged for the requester's own address, so also have your inbound provider enforce SPF/DKIM/DMARC.
 
 Each parser passes the message's headers on in `InboundMessage.rawHeaders` (stored with the inbound email) and the sender's SPF, DKIM and DMARC results in `InboundMessage.authentication`: from the first `Authentication-Results` header for Mailgun and Postmark, from the receipt verdicts for SES. Only [agent reply by email](agent-email-replies.md) uses the results.
+
+## SES mail stored in S3
+
+Keep SNS signature verification enabled and configure the SES topic ARN. The MIME parser `postal-mime` is now installed with the package. IMAP polling still requires `imapflow`.
+
+For an SES receipt rule that stores raw MIME in S3, send its notifications to the
+configured SNS topic. Restrict who can publish to that topic. Grant the reader
+`s3:GetObject` only on the mail prefix. Use a dedicated bucket with no unrelated
+files. The reader expects raw MIME and cannot decrypt SES client-side encryption.
+
+Set `ESCALATED_SES_S3_BUCKET` to that exact bucket and `ESCALATED_SES_S3_REGION`
+to its region. Use `ESCALATED_SES_S3_KEY`, `ESCALATED_SES_S3_SECRET` and optionally
+`ESCALATED_SES_S3_SESSION_TOKEN`, or the standard `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`. Keep credentials outside source control.
+
+Inline content takes precedence. With no bucket or a different bucket, the
+adapter makes no S3 request and retains its previous behavior. For the configured
+bucket, a failed, incomplete, empty or oversized read (over 40 MiB) returns HTTP
+500 so SNS can retry before a ticket is created.

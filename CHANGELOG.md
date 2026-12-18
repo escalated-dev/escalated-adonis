@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](docs/inbound-email.md#ses-mail-stored-in-s3).
+
 ### Fixed
 
 - Resume reply emails when a ticket is reopened after a chat has ended. Reopening a ticket no longer marks the conversation as a live chat.

@@ -1,3 +1,4 @@
+import { readStoredSes } from '../services/email/ses_storage.js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { HttpContext } from '@adonisjs/core/http'
 import InboundEmailService from '../services/inbound_email_service.js'
@@ -50,7 +51,11 @@ export default class InboundEmailController {
     try {
       if (adapter === 'ses') await this.confirmSesSubscription(request)
       const message = this.parseRequest(adapter, request)
-      if (adapter === 'ses') await this.confirmSesVerdicts(message, this.snsEnvelope(request))
+      if (adapter === 'ses') {
+        const envelope = this.snsEnvelope(request)
+        await this.loadSesContent(message, envelope)
+        await this.confirmSesVerdicts(message, envelope)
+      }
       const inboundEmail = await this.service.process(message, adapter)
 
       return response.json({
@@ -307,6 +312,35 @@ export default class InboundEmailController {
       return
     }
     await confirmSnsSubscription(envelope)
+  }
+
+  private async loadSesContent(message: InboundMessage, envelope: Record<string, any> | null) {
+    if (envelope?.Type !== 'Notification' || !envelope.Message) return
+    const payload = JSON.parse(envelope.Message)
+    const action = payload.receipt?.action
+    if (payload.content && typeof payload.content !== 'string') return
+    const verified = getConfig().inboundEmail?.ses?.verifySignature !== false
+    const raw = payload.content
+      ? Buffer.from(payload.content, action?.encoding === 'BASE64' ? 'base64' : 'utf8')
+      : await readStoredSes(action, verified)
+    if (!raw) return
+    // Keep sender, threading and authentication metadata from the signed notification.
+    const { default: PostalMime } = await import('postal-mime')
+    const mail = await PostalMime.parse(raw)
+    message.bodyText = mail.text
+    message.bodyHtml = mail.html
+    message.attachments = mail.attachments.map((file) => {
+      const content =
+        typeof file.content === 'string'
+          ? Buffer.from(file.content)
+          : Buffer.from(new Uint8Array(file.content))
+      return {
+        filename: file.filename || 'attachment',
+        contentType: file.mimeType,
+        content,
+        size: content.length,
+      }
+    })
   }
 
   protected parseSes(request: any): InboundMessage {

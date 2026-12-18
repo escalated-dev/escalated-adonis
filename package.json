@@ -52,6 +52,7 @@
     "luxon": "^3.7.2",
     "openid-client": "^6.9.1",
     "otpauth": "^9.6.0",
+    "postal-mime": "^4.2.1",
     "xml-crypto": "^6.4.0"
   },
   "prettier": "@adonisjs/prettier-config",
@@ -74,8 +75,7 @@
     "@adonisjs/mail": "^10.0.0",
     "@adonisjs/transmit": "^3.0.0",
     "adm-zip": "^0.6.1",
-    "imapflow": "^2.12.4",
-    "postal-mime": "^4.2.1"
+    "imapflow": "^2.12.4"
   },
   "peerDependenciesMeta": {
     "@adonisjs/transmit": {
@@ -85,9 +85,6 @@
       "optional": true
     },
     "imapflow": {
-      "optional": true
-    },
-    "postal-mime": {
       "optional": true
     }
   },
@@ -114,7 +111,6 @@
     "imapflow": "^2.15.0",
     "mysql2": "^3.27.0",
     "pg": "^8.23.1",
-    "postal-mime": "^4.2.1",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3"

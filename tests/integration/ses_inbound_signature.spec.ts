@@ -192,6 +192,45 @@ test.group('SES inbound webhook signatures', (group) => {
 
   // ---- Notifications -----------------------------------------------------------
 
+  test('an incomplete stored message is retried before a ticket is recorded', async ({
+    assert,
+  }) => {
+    const id = sesMessageId()
+    const signed = await notification(id)
+    const message = JSON.parse((signed as any).Message)
+    delete message.content
+    message.receipt = {
+      action: { type: 'S3', bucketName: 'mail.example.org', objectKey: 'mail/a +b' },
+    }
+    const stored = await sign({ ...signed, Message: JSON.stringify(message) })
+    const originalEnv = process.env
+    process.env = {
+      ...saved,
+      ESCALATED_SES_S3_BUCKET: 'mail.example.org',
+      ESCALATED_SES_S3_REGION: 'us-east-1',
+      ESCALATED_SES_S3_KEY: 'testkey',
+      ESCALATED_SES_S3_SECRET: 'testsecret',
+    }
+    const original = globalThis.fetch
+    const reads: string[] = []
+    globalThis.fetch = async (url, init) => {
+      reads.push(String(url))
+      assert.equal(init?.redirect, 'error')
+      return new Response('partial', { status: 206 })
+    }
+    try {
+      assert.equal(await statusOf(postSes(stored)), 500)
+      assert.deepEqual(reads, ['https://s3.us-east-1.amazonaws.com/mail.example.org/mail/a%20%2Bb'])
+      assert.lengthOf(await logged(id), 0)
+      globalThis.fetch = async () => new Response('Content-Type: text/plain\r\n\r\nHello')
+      assert.equal(await statusOf(postSes(stored)), 200)
+      assert.lengthOf(await logged(id), 1)
+    } finally {
+      globalThis.fetch = original
+      process.env = originalEnv
+    }
+  })
+
   test('a notification signed by AWS is processed (SNS text/plain body)', async ({ assert }) => {
     const id = sesMessageId()
     const result = await postSes(await notification(id))
