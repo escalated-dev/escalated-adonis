@@ -2,13 +2,25 @@
 
 ## [Unreleased]
 
+## [0.7.17] - 2026-12-19
+
 ### Added
 
-- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](docs/inbound-email.md#ses-mail-stored-in-s3).
+- Read inbound SES messages from a configured S3 bucket. Failed reads return HTTP 500 so SNS can retry. See [setup](https://github.com/escalated-dev/escalated-adonis/blob/v0.7.17/docs/inbound-email.md#ses-mail-stored-in-s3).
 
 ### Fixed
 
 - Resume reply emails when a ticket is reopened after a chat has ended. Reopening a ticket no longer marks the conversation as a live chat.
+- Decode raw MIME and Base64 SES messages with the bundled postal-mime dependency.
+
+### Upgrading
+
+- This patch adds no database migrations.
+- Use `@escalated-dev/escalated` 0.12.14 or later for shared pages.
+- SES verifies the SNS signature. Staff access is checked on bearer-token use, including attachment downloads, which reject MCP tokens. Mentions go to eligible staff, and internal notes stay out of ticket email.
+- `notify_agents_by_email` and `notify_requesters_by_email` control recipient mail. The Adonis workflow `send_notification` action writes to the log.
+- S3 retrieval stays off unless you configure a bucket. Allow the reader to access only the mail prefix.
+- AI assist (`ai_enabled`), the MCP server (`mcp_enabled`) and agent replies by email (`agent_replies_enabled`) remain off by default. Each has its own admin setting.
 
 ## [0.7.16] - 2026-12-14
 
