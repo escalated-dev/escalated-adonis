@@ -13,9 +13,25 @@
 
 ## Installation
 
+The package is not on npm. Run these from your app's directory: they build
+the tagged GitHub release next to it and install the archive. Keep
+`escalated-packages/` with the app (commit it, or keep it wherever your
+deploys install from) so installs from the lockfile keep working. The
+[Escalated installer](https://github.com/escalated-dev/escalated/blob/main/installer/README.md)
+runs the same build and checks the release commit first.
+
 ```bash
-npm install @escalated-dev/escalated-adonis
+git clone --depth 1 --branch v0.7.17 https://github.com/escalated-dev/escalated-adonis.git ../escalated-adonis
+npm --prefix ../escalated-adonis ci
+npm --prefix ../escalated-adonis run build
+mkdir -p escalated-packages
+npm pack ../escalated-adonis --pack-destination escalated-packages
+npm install ./escalated-packages/escalated-dev-escalated-adonis-0.7.17.tgz
 ```
+
+For a later release, change both version numbers. Once the package is
+published to npm, `npm install @escalated-dev/escalated-adonis` replaces
+these steps.
 
 Then run the configure command:
 

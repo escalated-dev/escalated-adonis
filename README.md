@@ -177,12 +177,21 @@
 
 The shared agent and admin pages require `@escalated-dev/escalated` 0.12.14 or later.
 
+The package is not on npm. From your app's directory, build the tagged GitHub release and install the archive (needs Git; the [Escalated installer](https://github.com/escalated-dev/escalated/blob/main/installer/README.md) runs the same build and checks the release commit). Keep `escalated-packages/` with the app so lockfile installs keep working.
+
 ```bash
-npm install @escalated-dev/escalated-adonis
+git clone --depth 1 --branch v0.7.17 https://github.com/escalated-dev/escalated-adonis.git ../escalated-adonis
+npm --prefix ../escalated-adonis ci
+npm --prefix ../escalated-adonis run build
+mkdir -p escalated-packages
+npm pack ../escalated-adonis --pack-destination escalated-packages
+npm install ./escalated-packages/escalated-dev-escalated-adonis-0.7.17.tgz
 npm install @escalated-dev/escalated
 node ace configure @escalated-dev/escalated-adonis
 node ace migration:run
 ```
+
+Once the package is published to npm, `npm install @escalated-dev/escalated-adonis` replaces the build steps.
 
 Then visit `/support`. Needs AdonisJS v7 and Node.js 24+. The [getting started guide](docs/getting-started.md) lists the other Adonis packages it needs, and [configuration](docs/configuration.md) covers the scheduled commands that run SLAs and escalations.
 
