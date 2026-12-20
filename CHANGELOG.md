@@ -11,6 +11,11 @@
   `../../src/helpers/user_id_column.js` need their import changed to
   `@escalated-dev/escalated-adonis/helpers/user_id_column`.
 
+### Documentation
+
+- The quick start and getting started guide build the tagged GitHub release
+  and install the archive, because the package is not on npm.
+
 ## [0.7.17] - 2026-12-19
 
 ### Added
