@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Staff API `POST /tickets/{reference}/macro` answers an unknown macro, or one that is
+  neither shared nor yours, with a 404 that has a `message`, as staff API contract v1
+  says. It answered `{"error": "Row not found"}`. A non-integer `macro_id` is now a 422.
 - Remove backticks from configuration template comments so Ace can render the
   published stub during `node ace configure @escalated-dev/escalated-adonis`.
 - Resolve the user ID column helper from the installed package in published
