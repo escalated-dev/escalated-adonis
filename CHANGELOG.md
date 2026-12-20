@@ -6,6 +6,10 @@
 
 - Remove backticks from configuration template comments so Ace can render the
   published stub during `node ace configure @escalated-dev/escalated-adonis`.
+- Resolve the user ID column helper from the installed package in published
+  migrations. Previously copied migrations that reference
+  `../../src/helpers/user_id_column.js` need their import changed to
+  `@escalated-dev/escalated-adonis/helpers/user_id_column`.
 
 ## [0.7.17] - 2026-12-19
 
