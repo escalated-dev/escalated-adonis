@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Remove backticks from configuration template comments so Ace can render the
+  published stub during `node ace configure @escalated-dev/escalated-adonis`.
+
 ## [0.7.17] - 2026-12-19
 
 ### Added

@@ -43,7 +43,7 @@ const escalatedConfig: EscalatedConfig = {
   |--------------------------------------------------------------------------
   |
   | An alias in this app's package.json imports, resolved through the app's
-  | importer. The model class or a loader (`() => import('#models/user')`)
+  | importer. The model class or a loader (() => import('#models/user'))
   | works too.
   |
   */
@@ -64,13 +64,13 @@ const escalatedConfig: EscalatedConfig = {
   | Routes
   |--------------------------------------------------------------------------
   |
-  | `middleware` guards the customer routes and `adminMiddleware` the agent
+  | middleware guards the customer routes and adminMiddleware the agent
   | and admin routes, ahead of Escalated's own agent and admin checks. Name
-  | each middleware as `router.named()` does in start/kernel.ts. A name the
+  | each middleware as router.named() does in start/kernel.ts. A name the
   | kernel does not define stops the app from booting.
   |
-  | `customerMiddleware` adds guards to the customer portal and its knowledge
-  | base, after `middleware`. For an install only staff use, add a staff
+  | customerMiddleware adds guards to the customer portal and its knowledge
+  | base, after middleware. For an install only staff use, add a staff
   | check here and turn off the guest and widget routes below
   | (docs/access-control.md, "Staff-only installs").
   |
@@ -88,8 +88,8 @@ const escalatedConfig: EscalatedConfig = {
   | Guest portal
   |--------------------------------------------------------------------------
   |
-  | `routesEnabled: false` registers none of the {prefix}/guest/* routes.
-  | While on, the `guest_tickets_enabled` admin setting still switches them.
+  | routesEnabled: false registers none of the {prefix}/guest/* routes.
+  | While on, the guest_tickets_enabled admin setting still switches them.
   |
   */
   guest: {
@@ -102,12 +102,12 @@ const escalatedConfig: EscalatedConfig = {
   |--------------------------------------------------------------------------
   |
   | Off by default: the standalone admin at /{prefix}/admin is used and
-  | nothing in `embed` has any effect. Turned on, the admin routes move under
-  | `embed.prefix` and `embed.middleware` (null keeps `adminMiddleware`), keep
-  | their names, and the admin menu is shared as `escalated.navigation` for
-  | your own sidebar. `replaceAdminGate: true` lets your middleware alone
-  | decide who reaches the admin. `mode: 'iframe'` lets the exact origins in
-  | `frameAncestors` frame it. See docs/embedding-admin.md.
+  | nothing in embed has any effect. Turned on, the admin routes move under
+  | embed.prefix and embed.middleware (null keeps adminMiddleware), keep
+  | their names, and the admin menu is shared as escalated.navigation for
+  | your own sidebar. replaceAdminGate: true lets your middleware alone
+  | decide who reaches the admin. mode: 'iframe' lets the exact origins in
+  | frameAncestors frame it. See docs/embedding-admin.md.
   |
   */
   ui: {
@@ -151,7 +151,7 @@ const escalatedConfig: EscalatedConfig = {
   | Host-defined action buttons shown on the agent ticket screen. Each may be
   | a plain object ({ key, label, variant, visible, enabled, confirmation,
   | metadata }) or an object implementing the TicketAction contract. Triggering
-  | one emits the `escalated:ticket:customActionTriggered` event.
+  | one emits the escalated:ticket:customActionTriggered event.
   */
   ticketActions: {
     actions: [],
@@ -234,7 +234,7 @@ const escalatedConfig: EscalatedConfig = {
   |
   | These are fallbacks: an admin's choice on Admin > Settings > MCP server
   | wins once saved. While it is off the endpoint and the agent page answer
-  | 404. `allowedOrigins` lists extra browser origins allowed to call the
+  | 404. allowedOrigins lists extra browser origins allowed to call the
   | endpoint; clients that send no Origin are always allowed. See docs/mcp.md.
   |
   */
@@ -253,8 +253,8 @@ const escalatedConfig: EscalatedConfig = {
   | Suggest reply, Summarize and Rewrite on the agent ticket page, using a
   | provider connection an admin adds under Admin > Settings > AI assist
   | (bring your own key). Off by default: while it is off no AI route answers
-  | (404) and nothing is sent anywhere. Every key except `timeout` and
-  | `maxContextCharacters` is also an admin setting; a saved setting wins.
+  | (404) and nothing is sent anywhere. Every key except timeout and
+  | maxContextCharacters is also an admin setting; a saved setting wins.
   | See docs/ai-assist.md.
   |
   */
@@ -276,7 +276,7 @@ const escalatedConfig: EscalatedConfig = {
   | The client IP is request.ip(). Behind a load balancer or reverse proxy,
   | set http.trustProxy in config/app.ts, or every guest shares the proxy's
   | address and one limit. Counters are in memory per process; with several
-  | instances, pass a shared `store` implementing GuestRateLimitStore.
+  | instances, pass a shared store implementing GuestRateLimitStore.
   |
   */
   guestRateLimit: {
@@ -291,8 +291,8 @@ const escalatedConfig: EscalatedConfig = {
   |--------------------------------------------------------------------------
   |
   | Guest tickets, widget chats and ticket lookups need an eight-digit code
-  | emailed to the guest (sent with @adonisjs/mail, or `sendCode`). Guests
-  | then open their ticket with an expiring grant. `legacyTokens: true`
+  | emailed to the guest (sent with @adonisjs/mail, or sendCode). Guests
+  | then open their ticket with an expiring grant. legacyTokens: true
   | keeps the permanent links issued before this working during a
   | transition. See docs/guest-access.md.
   |
@@ -312,9 +312,9 @@ const escalatedConfig: EscalatedConfig = {
   | Sites that may load the widget from {prefix}/widget/embed.js and call the
   | widget routes from the browser. Entries are origins, scheme://host[:port],
   | or https://*.example.com for any subdomain. Admins can add more under
-  | Admin > Settings (`widget_allowed_origins`); both lists are combined.
+  | Admin > Settings (widget_allowed_origins); both lists are combined.
   | Nothing changes until an origin is listed. With @adonisjs/shield, also
-  | set `csrf.exceptRoutes: (ctx) => isWidgetCsrfExempt(ctx)` (see
+  | set csrf.exceptRoutes: (ctx) => isWidgetCsrfExempt(ctx) (see
   | docs/embedding-the-widget.md).
   |
   */
@@ -332,10 +332,10 @@ const escalatedConfig: EscalatedConfig = {
   |--------------------------------------------------------------------------
   |
   | Attachments are private: they are only read back through the
-  | access-checked download route, never by disk URL. `disk` names a Drive
-  | disk that is NOT publicly served (no `serveFiles`, no public bucket);
+  | access-checked download route, never by disk URL. disk names a Drive
+  | disk that is NOT publicly served (no serveFiles, no public bucket);
   | leave it unset to use the default disk. Download links expire after
-  | `downloadTtlMinutes` (1 to 60). See docs/private-attachments.md.
+  | downloadTtlMinutes (1 to 60). See docs/private-attachments.md.
   |
   */
   storage: {
@@ -395,7 +395,7 @@ const escalatedConfig: EscalatedConfig = {
   |
   | sso: users sign in at {prefix}/sso/login through the provider chosen in
   | Admin > Settings > SSO (SAML, OAuth 2 / OIDC or JWT). Run the migrations
-  | first and see `sso` below.
+  | first and see sso below.
   |
   */
   access: {
@@ -416,7 +416,7 @@ const escalatedConfig: EscalatedConfig = {
   |                    appUrl). Never taken from the request's Host header.
   | spEntityId         SAML SP entity ID (default: the SP metadata URL).
   | allowIdpInitiated  Accept SAML responses that answer no request.
-  | jwtAudience        The `aud` a JWT must carry (default: baseUrl).
+  | jwtAudience        The aud a JWT must carry (default: baseUrl).
   | clockSkew          Seconds of SAML / JWT clock skew (max 300).
   | createUsers        Create a host user for an unknown email. Off: unknown
   |                    emails are refused.
@@ -444,9 +444,9 @@ const escalatedConfig: EscalatedConfig = {
   | Two-factor authentication
   |--------------------------------------------------------------------------
   |
-  | Used while access.twoFactor is on. `required` sends every staff user
+  | Used while access.twoFactor is on. required sends every staff user
   | without an enrolment to set one up; admins can also switch it at runtime
-  | with the `two_factor_required` setting, which wins once saved. `issuer`
+  | with the two_factor_required setting, which wins once saved. issuer
   | is the name authenticator apps show.
   |
   */
