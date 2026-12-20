@@ -9,7 +9,7 @@
 |
 */
 
-import { copyFile, mkdir, readdir } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type ConfigureCommand from '@adonisjs/core/commands/configure'
@@ -87,7 +87,13 @@ async function publishMigrations(command: ConfigureCommand): Promise<void> {
     }
 
     const targetName = `${baseTimestamp + offset}_${cleanBasename}`
-    await copyFile(join(sourceDir, sourceName), join(targetDir, targetName))
+    // The published file lives under the host's database directory, outside this package.
+    const source = await readFile(join(sourceDir, sourceName), 'utf8')
+    const migration = source.replaceAll(
+      '../../src/helpers/user_id_column.js',
+      '@escalated-dev/escalated-adonis/helpers/user_id_column'
+    )
+    await writeFile(join(targetDir, targetName), migration, 'utf8')
     command.logger.action(`create database/migrations/${targetName}`).succeeded()
     offset += 1
   }
