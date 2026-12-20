@@ -385,11 +385,22 @@ export default class ApiTicketController {
         errors: { macro_id: ['The macro_id field is required.'] },
       })
     }
+    const id = typeof macroId === 'string' && /^\d+$/.test(macroId) ? Number(macroId) : macroId
+    if (!Number.isSafeInteger(id)) {
+      return ctx.response.unprocessableEntity({
+        message: 'Validation failed.',
+        errors: { macro_id: ['The macro_id field must be an integer.'] },
+      })
+    }
 
+    // Unknown, or neither shared nor the caller's: the same 404 either way.
     const macro = await Macro.query()
       .withScopes((scopes) => scopes.forAgent(user.id))
-      .where('id', macroId)
-      .firstOrFail()
+      .where('id', id)
+      .first()
+    if (!macro) {
+      return ctx.response.notFound({ message: 'Macro not found.' })
+    }
 
     const macroService = new MacroService()
     await macroService.apply(macro, ticket, user)
