@@ -176,12 +176,12 @@
 ## Snel aan de slag
 
 ```bash
-git clone --depth 1 --branch v0.7.17 https://github.com/escalated-dev/escalated-adonis.git ../escalated-adonis
+git clone --depth 1 --branch v0.7.18 https://github.com/escalated-dev/escalated-adonis.git ../escalated-adonis
 npm --prefix ../escalated-adonis ci
 npm --prefix ../escalated-adonis run build
 mkdir -p escalated-packages
 npm pack ../escalated-adonis --pack-destination escalated-packages
-npm install ./escalated-packages/escalated-dev-escalated-adonis-0.7.17.tgz
+npm install ./escalated-packages/escalated-dev-escalated-adonis-0.7.18.tgz
 npm install @escalated-dev/escalated
 node ace configure @escalated-dev/escalated-adonis
 node ace migration:run
