@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.18] - 2026-12-20
+
 ### Fixed
 
 - Staff API `POST /tickets/{reference}/macro` answers an unknown macro, or one that is
@@ -18,6 +20,11 @@
 
 - The quick start and getting started guide build the tagged GitHub release
   and install the archive, because the package is not on npm.
+
+### Previous release clarification
+
+- Version 0.7.17 raised the `jose` dependency from `^6.2.19` to `^6.3.1`.
+  This release keeps that requirement.
 
 ## [0.7.17] - 2026-12-19
 
