@@ -96,7 +96,7 @@
     "@adonisjs/drive": "^4.0.0",
     "@adonisjs/eslint-config": "^3.1.0",
     "@adonisjs/inertia": "^5.0.6",
-    "@adonisjs/lucid": "^22.5.1",
+    "@adonisjs/lucid": "^22.7.0",
     "@adonisjs/mail": "^10.4.1",
     "@adonisjs/prettier-config": "^1.5.0",
     "@adonisjs/session": "^8.4.0",
