@@ -112,7 +112,9 @@ With two-factor on (`access.twoFactor` / `ESCALATED_TWO_FACTOR`):
   account. `setup` creates a pending secret and flashes
   `two_factor_setup: { qr_uri, recovery_codes }`; `confirm` takes the 6-digit
   `code` and flashes `two_factor_confirmed: { recovery_codes }`; `disable`
-  removes the enrolment; `recovery-codes` issues a new set. The secret is
+  takes a `code` or `recovery_code` and removes the enrolment (an unfinished
+  setup is removed without one); `recovery-codes` takes a `code` or
+  `recovery_code` and issues a new set. The secret is
   stored encrypted (AES-256-GCM, keyed from `APP_KEY`) and the recovery codes
   as SHA-256 hashes; neither is ever sent in props.
 - **The challenge.** A staff user with a confirmed enrolment who opens any
@@ -130,8 +132,9 @@ With two-factor on (`access.twoFactor` / `ESCALATED_TWO_FACTOR`):
   `escalated_two_factor.last_used_step`; that step and earlier ones are
   refused afterwards, so a code works once.
 - **Recovery codes**: eight are issued at setup; each signs in once.
-- **Throttle**: 5 verify attempts per minute per user, then 429 with
-  `Retry-After` (`twoFactor.verifyAttemptsPerMinute`; counters are per
+- **Throttle**: the challenge, `disable` and `recovery-codes` share a limit of
+  5 attempts per minute per user, then 429 with `Retry-After`
+  (`twoFactor.verifyAttemptsPerMinute`; counters are per
   process unless you set `twoFactor.rateLimitStore`, the same store interface
   as `guestRateLimit.store`).
 - **Every login is challenged.** The pass is cleared on

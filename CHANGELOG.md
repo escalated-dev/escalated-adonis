@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Security
+
+- Turning two-factor off and issuing new recovery codes need an authenticator or
+  recovery code. Attempts count towards the sign-in challenge's limit.
+- A recovery code can be used only once, also by two sign-ins at the same moment.
+
+### Upgrading
+
+- Update the published UI assets together with this version. Older ones do not
+  ask for the code that turning two-factor off now needs.
+- `POST {prefix}/admin/settings/two-factor/recovery-codes` needs a `code` or
+  `recovery_code`. Update custom pages that post to it.
+
 ## [0.7.18] - 2026-12-20
 
 ### Fixed

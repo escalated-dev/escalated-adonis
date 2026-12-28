@@ -91,6 +91,14 @@ test.group('Two-factor authentication', (group) => {
     })
   }
 
+  /** Six digits that are not a code for any step near now. */
+  function wrongCode(secret: string) {
+    const valid = [-2, -1, 0, 1, 2].map((steps) => codeFor(secret, steps))
+    let code = 0
+    while (valid.includes(String(code).padStart(6, '0'))) code++
+    return String(code).padStart(6, '0')
+  }
+
   /** The host signs the user in again: its session guard emits login_succeeded. */
   async function signInAgain(client: InertiaClient) {
     const visit = await client.visit('POST', '/__test/login', { data: {} })
@@ -295,7 +303,7 @@ test.group('Two-factor authentication', (group) => {
     const secret = await enrol(TEST_USERS.admin)
     const client = as(TEST_USERS.admin)
 
-    const wrong = String((Number(codeFor(secret)) + 1) % 1_000_000).padStart(6, '0')
+    const wrong = wrongCode(secret)
     const verify = await client.visit('POST', CHALLENGE, {
       data: { code: wrong },
       referer: CHALLENGE,
@@ -375,7 +383,7 @@ test.group('Two-factor authentication', (group) => {
 
     for (let attempt = 1; attempt <= 5; attempt++) {
       const visit = await client.visit('POST', CHALLENGE, {
-        data: { code: '000000' },
+        data: { code: wrongCode(secret) },
         referer: CHALLENGE,
       })
       assert.equal(visit.status, 302, `attempt ${attempt}`)
@@ -462,7 +470,7 @@ test.group('Two-factor authentication', (group) => {
     assert.equal(index.body.component, 'Escalated/Admin/Settings/TwoFactor')
     assert.deepEqual(
       { ...index.body.props },
-      { enabled: false, pending: false, required: false },
+      { enabled: false, pending: false, required: false, disable_requires_code: true },
       JSON.stringify(index.body.props)
     )
 
@@ -521,16 +529,192 @@ test.group('Two-factor authentication', (group) => {
     assert.isNotNull(rows[0].confirmed_at)
   })
 
-  test('disabling removes the enrolment', async ({ assert }) => {
+  // ---- Turning it off --------------------------------------------------------------
+
+  /** A client that passed the challenge with a recovery code, so TOTP codes are unused. */
+  async function enrolledClient(user: TestUser) {
+    const secret = await enrol(user)
+    const client = as(user)
+    await client.visit('POST', CHALLENGE, {
+      data: { recovery_code: RECOVERY_CODES[0] },
+      referer: CHALLENGE,
+    })
+    return { client, secret }
+  }
+
+  function disable(client: InertiaClient, data: Record<string, unknown>) {
+    return client.visit('POST', `${ENROL}/disable`, { data, referer: ENROL })
+  }
+
+  function enrolmentOf(user: TestUser) {
+    return running.db.from('escalated_two_factor').where('user_id', user.id).first()
+  }
+
+  test('an authenticator code or a recovery code disables two-factor', async ({ assert }) => {
+    enforce()
+    const { client, secret } = await enrolledClient(TEST_USERS.admin)
+    const byCode = await disable(client, { code: codeFor(secret) })
+    assert.equal(byCode.status, 302, JSON.stringify(byCode.body))
+    assert.notExists(await enrolmentOf(TEST_USERS.admin))
+
+    const agent = await enrolledClient(TEST_USERS.agent)
+    await disable(agent.client, { recovery_code: RECOVERY_CODES[1].toLowerCase() })
+    assert.notExists(await enrolmentOf(TEST_USERS.agent))
+  })
+
+  test('a missing, wrong or non-string code does not disable two-factor', async ({ assert }) => {
+    enforce()
+    const { twoFactorRateLimitStore } = await import('../../src/support/two_factor_session.js')
+    const { client, secret } = await enrolledClient(TEST_USERS.admin)
+    const wrong = wrongCode(secret)
+    const before = await enrolmentOf(TEST_USERS.admin)
+
+    for (const [data, field] of [
+      [{}, 'code'],
+      [{ code: '' }, 'code'],
+      [{ code: wrong }, 'code'],
+      [{ code: [codeFor(secret)] }, 'code'],
+      [{ code: { toString: 1 } }, 'code'],
+      [{ code: 123456 }, 'code'],
+      [{ code: '1'.repeat(17) }, 'code'],
+      [{ recovery_code: 'EEEE5555-FFFF6666' }, 'recovery_code'],
+      [{ recovery_code: RECOVERY_CODES[0] }, 'recovery_code'],
+      [{ recovery_code: [RECOVERY_CODES[1]] }, 'recovery_code'],
+    ] as const) {
+      twoFactorRateLimitStore.clear()
+      const visit = await disable(client, data)
+      assert.equal(visit.status, 302, JSON.stringify([data, visit.body]))
+      const page = await client.visit('GET', ENROL)
+      assert.isTrue(page.body.props.enabled)
+      assert.deepEqual(Object.keys(page.body.flash.errors ?? {}), [field], JSON.stringify(data))
+      // Only the errors are flashed, not the code that was sent.
+      assert.notInclude(JSON.stringify(page.body.flash), wrong)
+    }
+    assert.deepEqual(await enrolmentOf(TEST_USERS.admin), before)
+  })
+
+  test('a code used at the challenge does not disable two-factor', async ({ assert }) => {
     enforce()
     const secret = await enrol(TEST_USERS.admin)
     const client = as(TEST_USERS.admin)
-    await passChallenge(client, secret)
+    const code = codeFor(secret)
+    await client.visit('POST', CHALLENGE, { data: { code }, referer: CHALLENGE })
 
-    const disable = await client.visit('POST', `${ENROL}/disable`, { data: {}, referer: ENROL })
-    assert.equal(disable.status, 302, JSON.stringify(disable.body))
-    const rows = await running.db.from('escalated_two_factor').where('user_id', TEST_USERS.admin.id)
-    assert.lengthOf(rows, 0)
+    await disable(client, { code })
+    assert.exists(await enrolmentOf(TEST_USERS.admin))
+  })
+
+  test('an unfinished setup is removed without a code', async ({ assert }) => {
+    enforce()
+    const client = as(TEST_USERS.admin)
+    await client.visit('POST', `${ENROL}/setup`, { data: {}, referer: ENROL })
+    assert.exists(await enrolmentOf(TEST_USERS.admin))
+
+    const visit = await disable(client, {})
+    assert.equal(visit.status, 302, JSON.stringify(visit.body))
+    assert.notExists(await enrolmentOf(TEST_USERS.admin))
+    assert.equal(await statusOf(disable(client, {})), 302)
+  })
+
+  test('disabling and the challenge share one limit', async ({ assert }) => {
+    enforce()
+    const { client, secret } = await enrolledClient(TEST_USERS.admin)
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      assert.equal(await statusOf(disable(client, { code: 'x' })), 302, `attempt ${attempt}`)
+    }
+    assert.equal(await statusOf(disable(client, { code: codeFor(secret) })), 429)
+    const challenge = client.visit('POST', CHALLENGE, {
+      data: { code: codeFor(secret) },
+      referer: CHALLENGE,
+    })
+    assert.equal(await statusOf(challenge), 429)
+    assert.exists(await enrolmentOf(TEST_USERS.admin))
+  })
+
+  test('a failed removal does not use up the code', async ({ assert }) => {
+    enforce()
+    const { client, secret } = await enrolledClient(TEST_USERS.admin)
+    const before = await enrolmentOf(TEST_USERS.admin)
+
+    await running.db.rawQuery(
+      "CREATE TRIGGER keep_row BEFORE DELETE ON escalated_two_factor BEGIN SELECT RAISE(ABORT, 'no'); END"
+    )
+    try {
+      assert.equal(await statusOf(disable(client, { code: codeFor(secret) })), 500)
+      assert.equal(await statusOf(disable(client, { recovery_code: RECOVERY_CODES[1] })), 500)
+    } finally {
+      await running.db.rawQuery('DROP TRIGGER keep_row')
+    }
+    assert.deepEqual(await enrolmentOf(TEST_USERS.admin), before)
+  })
+
+  test('a setup confirmed while it is being removed stays', async ({ assert }) => {
+    enforce()
+    const { default: TwoFactor } = await import('../../src/models/two_factor.js')
+    const { client } = await enrolledClient(TEST_USERS.admin)
+
+    // The row reads as unfinished, though it is confirmed by the time of the delete.
+    const original = TwoFactor.prototype.isConfirmed
+    TwoFactor.prototype.isConfirmed = () => false
+    try {
+      await disable(client, {})
+    } finally {
+      TwoFactor.prototype.isConfirmed = original
+    }
+    const page = await client.visit('GET', ENROL)
+    assert.isTrue(page.body.props.enabled)
+    assert.property(page.body.flash.errors ?? {}, 'code')
+    assert.notProperty(page.body.flash, 'success')
+  })
+
+  test('new recovery codes need a code', async ({ assert }) => {
+    enforce()
+    const { client, secret } = await enrolledClient(TEST_USERS.admin)
+    const renew = (data: Record<string, unknown>) =>
+      client.visit('POST', `${ENROL}/recovery-codes`, { data, referer: ENROL })
+    const before = await enrolmentOf(TEST_USERS.admin)
+
+    for (const [data, field] of [
+      [{}, 'code'],
+      [{ code: wrongCode(secret) }, 'code'],
+      [{ recovery_code: RECOVERY_CODES[0] }, 'recovery_code'],
+    ] as const) {
+      assert.equal(await statusOf(renew(data)), 302)
+      const page = await client.visit('GET', ENROL)
+      assert.deepEqual(Object.keys(page.body.flash.errors ?? {}), [field])
+      assert.notProperty(page.body.flash, 'two_factor_recovery_codes')
+    }
+    assert.deepEqual(await enrolmentOf(TEST_USERS.admin), before)
+
+    // The challenge and the three above count towards the same limit.
+    assert.equal(await statusOf(renew({ code: codeFor(secret) })), 302)
+    const page = await client.visit('GET', ENROL)
+    const codes = page.body.flash.two_factor_recovery_codes
+    assert.lengthOf(codes, 8)
+    assert.equal(await statusOf(renew({ recovery_code: codes[0] })), 429)
+
+    const { twoFactorRateLimitStore } = await import('../../src/support/two_factor_session.js')
+    twoFactorRateLimitStore.clear()
+    await renew({ recovery_code: codes[0] })
+    const again = await client.visit('GET', ENROL)
+    assert.lengthOf(again.body.flash.two_factor_recovery_codes, 8)
+    assert.notInclude(again.body.flash.two_factor_recovery_codes, codes[1])
+  })
+
+  test('a recovery code is refused for a copy read before it was used or removed', async ({
+    assert,
+  }) => {
+    const { confirmedEnrolment, consumeRecoveryCode } =
+      await import('../../src/support/two_factor.js')
+    await enrol(TEST_USERS.admin)
+    const first = (await confirmedEnrolment(TEST_USERS.admin))!
+    const second = (await confirmedEnrolment(TEST_USERS.admin))!
+    assert.isTrue(await consumeRecoveryCode(first, RECOVERY_CODES[0]))
+    assert.isFalse(await consumeRecoveryCode(second, RECOVERY_CODES[0]))
+
+    const stale = (await confirmedEnrolment(TEST_USERS.admin))!
+    await running.db.from('escalated_two_factor').delete()
+    assert.isFalse(await consumeRecoveryCode(stale, RECOVERY_CODES[1]))
   })
 
   // ---- Required ------------------------------------------------------------------

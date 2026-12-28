@@ -31,7 +31,7 @@ export interface TwoFactorConfig {
   required?: boolean
   /** The name authenticator apps show. Unset: ESCALATED_TWO_FACTOR_ISSUER, then APP_NAME. */
   issuer?: string
-  /** Challenge attempts per user per minute. Default 5. */
+  /** Attempts per user per minute, over all routes that check a code. Default 5. */
   verifyAttemptsPerMinute?: number
   /** Where the attempt counters live. Default: in memory, per process. */
   rateLimitStore?: import('./guest_rate_limit.js').GuestRateLimitStore
@@ -96,7 +96,7 @@ export async function consumeCode(record: TwoFactor, code: string): Promise<bool
   const step = service.matchStep(record.secret, code, record.lastUsedStep ?? null)
   if (step === null) return false
 
-  const db = await escalatedDb()
+  const db = record.$trx ?? (await escalatedDb())
   const updated = await db
     .from(TwoFactor.table)
     .where('id', record.id)
@@ -108,17 +108,30 @@ export async function consumeCode(record: TwoFactor, code: string): Promise<bool
   return true
 }
 
-/** Uses a recovery code: true, and the code is removed, when it matches one. */
+/**
+ * Uses a recovery code: true, and the code is removed, when it matches one.
+ * The update applies only while the stored codes are the ones read, so two
+ * requests racing with the same code cannot both succeed.
+ */
 export async function consumeRecoveryCode(record: TwoFactor, code: string): Promise<boolean> {
-  const result = service.verifyRecoveryCode(record.recoveryCodes ?? [], code)
+  const stored = record.recoveryCodes ?? []
+  const result = service.verifyRecoveryCode(stored, code)
   if (!result.valid) return false
+
+  const db = record.$trx ?? (await escalatedDb())
+  const updated = await db
+    .from(TwoFactor.table)
+    .where('id', record.id)
+    .where('recovery_codes', JSON.stringify(stored))
+    .update({ recovery_codes: JSON.stringify(result.remaining) })
+
+  if (affectedRows(updated) !== 1) return false
   record.recoveryCodes = result.remaining
-  await record.save()
   return true
 }
 
 /** knex reports an UPDATE's row count as a number, or `[number]` on some drivers. */
-function affectedRows(result: unknown): number {
+export function affectedRows(result: unknown): number {
   if (typeof result === 'number') return result
   if (Array.isArray(result) && typeof result[0] === 'number') return result[0]
   return Number(result) || 0
