@@ -6127,7 +6127,8 @@
       "ensureIsStaff",
       "requireTwoFactor",
       "enforceRoutePermissions",
-      "ticketAccess"
+      "ticketAccess",
+      "twoFactorThrottle"
     ],
     "handler": "AdminTwoFactorController#disable"
   },
@@ -6146,7 +6147,8 @@
       "ensureIsStaff",
       "requireTwoFactor",
       "enforceRoutePermissions",
-      "ticketAccess"
+      "ticketAccess",
+      "twoFactorThrottle"
     ],
     "handler": "AdminTwoFactorController#regenerateRecoveryCodes"
   },

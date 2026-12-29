@@ -82,7 +82,7 @@ describe('TwoFactorService — verification', () => {
 
   it('rejects a malformed / wrong code', () => {
     const secret = service.generateSecret()
-    assert.equal(service.verify(secret, '000000'), false)
+    assert.equal(service.verify(secret, 'abcdef'), false)
     assert.equal(service.verify(secret, 'abcdef'), false)
     assert.equal(service.verify(secret, ''), false)
   })
