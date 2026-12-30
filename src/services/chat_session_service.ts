@@ -202,36 +202,39 @@ export default class ChatSessionService {
     // the chat and its ticket; a department takes the ticket, and without an
     // agent the chat goes back to the queue and is routed again. Both are saved
     // together, so nobody accepts the chat before its ticket is free.
-    const { session, ticket, previousAgentId } = await ChatSession.transaction(async (trx) => {
-      const chat = await ChatSession.query({ client: trx })
-        .where('id', sessionId)
-        .forUpdate()
-        .firstOrFail()
-      const moved = await Ticket.findOrFail(ticketId, { client: trx })
-      const previous = chat.agentId
-      if (toDepartmentId !== null) {
-        moved.departmentId = toDepartmentId
-        chat.departmentId = toDepartmentId
+    const { session, ticket, previousAgentId, accepted } = await ChatSession.transaction(
+      async (trx) => {
+        const chat = await ChatSession.query({ client: trx })
+          .where('id', sessionId)
+          .forUpdate()
+          .firstOrFail()
+        const moved = await Ticket.findOrFail(ticketId, { client: trx })
+        const previous = chat.agentId
+        if (toDepartmentId !== null) {
+          moved.departmentId = toDepartmentId
+          chat.departmentId = toDepartmentId
+        }
+        // Against the department the ticket ends up in.
+        if (canTake && !(await canTake(moved, moved.departmentId, trx)))
+          throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
+        const accepts = toAgentId !== null && chat.status === 'waiting'
+        if (toAgentId === null) {
+          chat.status = 'waiting'
+        } else if (accepts) {
+          // Accepted for the agent, as assignAgent() does.
+          chat.status = 'active'
+          chat.acceptedAt = DateTime.now()
+          moved.status = 'in_progress'
+          moved.ticketStatusId = null
+        }
+        chat.agentId = toAgentId
+        moved.assignedTo = toAgentId
+        chat.lastActivityAt = DateTime.now()
+        await chat.save()
+        await moved.save()
+        return { session: chat, ticket: moved, previousAgentId: previous, accepted: accepts }
       }
-      // Against the department the ticket ends up in.
-      if (canTake && !(await canTake(moved, moved.departmentId, trx)))
-        throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
-      if (toAgentId === null) {
-        chat.status = 'waiting'
-      } else if (chat.status === 'waiting') {
-        // Accepted for the agent, as assignAgent() does.
-        chat.status = 'active'
-        chat.acceptedAt = DateTime.now()
-        moved.status = 'in_progress'
-        moved.ticketStatusId = null
-      }
-      chat.agentId = toAgentId
-      moved.assignedTo = toAgentId
-      chat.lastActivityAt = DateTime.now()
-      await chat.save()
-      await moved.save()
-      return { session: chat, ticket: moved, previousAgentId: previous }
-    })
+    )
 
     // The ticket may have left the departments the caller sees; what follows a
     // completed transfer must not depend on that.
@@ -241,6 +244,13 @@ export default class ChatSessionService {
           ticket,
           agentId: toAgentId,
         })
+        if (accepted) {
+          await emitter.emit(ESCALATED_EVENTS.CHAT_ASSIGNED, {
+            ticket,
+            sessionId: session.id,
+            agentId: toAgentId,
+          })
+        }
       }
 
       if (previousAgentId) {

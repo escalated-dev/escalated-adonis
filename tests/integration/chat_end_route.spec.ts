@@ -381,13 +381,25 @@ test.group('Chat end route', (group) => {
   }
 
   test('a waiting chat transferred to an agent is accepted', async ({ assert }) => {
+    const { default: emitter } = await import('@adonisjs/core/services/emitter')
+    const { ESCALATED_EVENTS } = await import('../../src/events/index.js')
     const sessionId = await waitingChat()
-    const moved = await post(
-      `/support/agent/chats/${sessionId}/transfer`,
-      { agent_id: TEST_USERS.admin.id },
-      TEST_USERS.agent
-    )
-    assert.equal(moved.status, 200, moved.text)
+    const events: any[] = []
+    const off = emitter.on(ESCALATED_EVENTS.CHAT_ASSIGNED as any, (data: any) => {
+      events.push([data.sessionId, data.agentId, data.ticket.status])
+    })
+    const transfer = (agentId: number) =>
+      post(`/support/agent/chats/${sessionId}/transfer`, { agent_id: agentId }, TEST_USERS.admin)
+    try {
+      // The second one moves a chat that is already accepted.
+      for (const { id } of [TEST_USERS.agent, TEST_USERS.admin]) {
+        const moved = await transfer(id)
+        assert.equal(moved.status, 200, moved.text)
+      }
+    } finally {
+      off()
+    }
+    assert.deepEqual(events, [[sessionId, TEST_USERS.agent.id, 'in_progress']])
     const { session, ticket } = await chatState(sessionId)
     assert.deepEqual([session.status, session.agentId], ['active', TEST_USERS.admin.id])
     assert.isNotNull(session.acceptedAt)

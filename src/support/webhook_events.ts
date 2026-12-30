@@ -311,6 +311,11 @@ function postTo(
         readPrefix(response, maxBytes).then((text) => resolve({ status, body: text }), reject)
       }
     )
+    // 101 switches protocols and never becomes a response.
+    outgoing.on('upgrade', (_response, socket) => {
+      socket.destroy()
+      reject(new Error('The endpoint answered 101 Switching Protocols.'))
+    })
     outgoing.on('error', (error) => {
       if (answered === undefined) reject(error)
       else resolve({ status: answered, body: '' })

@@ -325,6 +325,33 @@ describe('deliverWebhook — real HTTP round-trip', () => {
     assert.equal(truncateResponseBody('a\0b'), 'ab')
   })
 
+  it('fails at once on an answer that switches protocols', async () => {
+    let closed: Promise<void> | undefined
+    const switching = createServer()
+    switching.on('connection', (socket) => {
+      closed = new Promise((resolve) => socket.on('close', () => resolve()))
+      socket.on('error', () => {})
+      socket.once('data', () => {
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'
+        )
+      })
+    })
+    await new Promise<void>((resolve) => switching.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(switching.address() as AddressInfo).port}/`
+    try {
+      const pending = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('still pending')), 5000).unref()
+      })
+      const delivery = deliverWebhook(url, '{}', {}, 3000, ['127.0.0.1'])
+      await assert.rejects(Promise.race([delivery, pending]), /101/)
+      await closed
+    } finally {
+      switching.closeAllConnections()
+      await new Promise<void>((resolve) => switching.close(() => resolve()))
+    }
+  })
+
   it('reads the protocol as the URL parser does', async () => {
     // Nothing speaks TLS there, so the request fails after it was sent as HTTPS.
     const { port } = server.address() as AddressInfo
