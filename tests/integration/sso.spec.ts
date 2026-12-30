@@ -563,14 +563,17 @@ test.group('Single sign-on', (group) => {
     const { appUrl } = config
     const { APP_URL: env } = process.env
     configure({ sso: true }, { ...urls, baseUrl: undefined })
-    delete config.appUrl
     delete process.env.APP_URL
     try {
-      const { requestId } = await startSaml(guest())
-      const acs = await postAcs(guest(), samlResponse(requestId))
-      assert.isTrue(acs.location?.startsWith(`${SSO}/complete?token=`), acs.location!)
+      // Not set, and as config/escalated.ts sets it without APP_URL.
+      for (const base of [undefined, 'http://localhost']) {
+        config.appUrl = base
+        const { requestId } = await startSaml(guest())
+        const acs = await postAcs(guest(), samlResponse(requestId))
+        assert.isTrue(acs.location?.startsWith(`${SSO}/complete?token=`), acs.location!)
+      }
     } finally {
-      if (appUrl !== undefined) config.appUrl = appUrl
+      config.appUrl = appUrl
       if (env !== undefined) process.env.APP_URL = env
     }
   })

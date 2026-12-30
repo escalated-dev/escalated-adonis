@@ -42,6 +42,10 @@ export function occursIn(html: string, target: string): boolean {
   // which can also be part of it.
   // An escaped `<url>` is a Markdown autolink.
   const prose = html.replace(/&(?:lt|gt|quot|#0?39);/g, ' ')
+  // Markdown links can follow each other without a space.
+  for (const [, url] of prose.matchAll(/\]\(\s*(https?:(?:[^\s()<>]|\([^\s()<>]*\))+)/gi)) {
+    if (plain(url) === wanted) return true
+  }
   for (const [written] of prose.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
     const text = plain(written)
     if (text.startsWith(wanted) && /^[)\]}.,;:!?*_`]*$/.test(text.slice(wanted.length))) return true

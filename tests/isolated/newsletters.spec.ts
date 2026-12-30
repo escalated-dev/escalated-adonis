@@ -336,7 +336,8 @@ test.group('Newsletters', (group) => {
     ace.ui.switchMode('raw')
     await ace.boot()
     try {
-      await ace.exec('escalated:newsletters:dispatch', [])
+      const command = await ace.exec('escalated:newsletters:dispatch', [])
+      assert.equal(command.exitCode, 1)
     } finally {
       Planner.prototype.planDue = planDue
     }
@@ -420,5 +421,17 @@ test.group('Newsletters', (group) => {
     } finally {
       sendMail = async () => {}
     }
+  })
+
+  test('sending keeps what was changed on the model', async ({ assert }) => {
+    const { default: Planner } = await import('../../src/services/newsletter/newsletter_planner.js')
+    const newsletter = await createNewsletter()
+    newsletter.merge({ subject: 'On the model', bodyMarkdown: 'On the model', status: 'scheduled' })
+    assert.isTrue(await new Planner().plan(newsletter, { bodyMarkdown: 'Given' }))
+    await newsletter.refresh()
+    assert.deepEqual(
+      [newsletter.subject, newsletter.bodyMarkdown, newsletter.status],
+      ['On the model', 'Given', 'sending']
+    )
   })
 })

@@ -59,6 +59,7 @@ export default class DispatchNewslettersCommand extends BaseCommand {
           await planner.planDue(newsletter)
         } catch (error) {
           // It stays scheduled for the next run; the others still go out.
+          this.exitCode = 1
           this.logger.error(
             `Newsletter #${newsletter.id} could not be planned: ${error instanceof Error ? error.message : String(error)}`
           )
@@ -80,7 +81,7 @@ export default class DispatchNewslettersCommand extends BaseCommand {
         },
       })
       await dispatcher.dispatchBatch()
-      this.logger.success('Done.')
+      if (!this.exitCode) this.logger.success('Done.')
     } finally {
       tickRunning = false
     }

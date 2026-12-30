@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import EscalatedSetting from '../models/escalated_setting.js'
 import Ticket from '../models/ticket.js'
 import Reply from '../models/reply.js'
@@ -133,18 +134,26 @@ async function destroyTicket(ticket: Ticket, attachments: AttachmentService) {
       query.orWhere((q) => q.where('attachable_type', 'Reply').whereIn('attachable_id', replyIds))
     }
   })
+  // Together, so a ticket that cannot be deleted keeps its correspondence.
+  await Ticket.transaction(async (trx) => {
+    await clearInboundEmails(ticket, replyIds, trx)
+    await ticket.useTransaction(trx).delete()
+  })
+  // A file cannot be brought back, so only once the ticket is gone.
   for (const file of files) await attachments.delete(file)
-  await clearInboundEmails(ticket, replyIds)
-  await ticket.delete()
 }
 
 /**
  * Empty the logged emails of a ticket. The Message-IDs stay as receipts:
  * without them a redelivered email would open a new ticket.
  */
-async function clearInboundEmails(ticket: Ticket, replyIds: number[]) {
+async function clearInboundEmails(
+  ticket: Ticket,
+  replyIds: number[],
+  client: TransactionClientContract
+) {
   const emails = () =>
-    InboundEmail.query().where((query) => {
+    InboundEmail.query({ client }).where((query) => {
       query.where('ticket_id', ticket.id)
       if (replyIds.length > 0) query.orWhereIn('reply_id', replyIds)
     })

@@ -31,11 +31,12 @@ export default class NewsletterPlanner {
   }
 
   /**
-   * Starts sending a newsletter, a new one too, with these changes. False,
+   * Starts sending a newsletter, a new one too, with these changes and those
+   * made to the model; of the two, the changes given here win. False,
    * with nothing saved, when its status has changed since it was loaded.
    */
   async plan(newsletter: Newsletter, changes: Partial<Newsletter> = {}): Promise<boolean> {
-    const { status } = newsletter
+    const status = newsletter.$original.status ?? newsletter.status
     return this.start(newsletter, changes, (query) => query.where('status', status))
   }
 
@@ -50,6 +51,8 @@ export default class NewsletterPlanner {
     still: (query: any) => any,
     loaded?: Newsletter
   ): Promise<boolean> {
+    // refresh() below drops what the caller set on the model but did not save.
+    changes = { ...newsletter.$dirty, ...changes }
     const targetListId = changes.targetListId ?? (loaded ?? newsletter).targetListId
     const rows = await this.deliveries(await NewsletterList.findOrFail(targetListId))
 

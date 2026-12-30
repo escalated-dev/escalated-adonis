@@ -23,6 +23,7 @@ test.group('Purge: logged inbound emails', (group) => {
 
   test('removes the correspondence and keeps the Message-IDs', async ({ assert }) => {
     const { default: Ticket } = await import('../../src/models/ticket.js')
+    const { default: Attachment } = await import('../../src/models/attachment.js')
     const { default: Reply } = await import('../../src/models/reply.js')
     const { default: InboundEmail } = await import('../../src/models/inbound_email.js')
     const { purgeExpired } = await import('../../src/support/data_retention.js')
@@ -78,9 +79,34 @@ test.group('Purge: logged inbound emails', (group) => {
     await first.refresh()
     assert.equal(first.bodyText, 'Main Street 1')
 
+    // A ticket that cannot be deleted keeps its correspondence and files.
+    const file = await Attachment.create({
+      attachableType: 'Ticket',
+      attachableId: old.id,
+      filename: 'a.txt',
+      originalFilename: 'a.txt',
+      mimeType: 'text/plain',
+      size: 1,
+      disk: 'local',
+      path: 'purge/a.txt',
+    } as any)
+    await running.db.rawQuery(
+      `CREATE TRIGGER refuse_delete BEFORE DELETE ON escalated_tickets WHEN OLD.id = ${old.id} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+    )
+    try {
+      await assert.rejects(() => purgeExpired({}, log))
+    } finally {
+      await running.db.rawQuery('DROP TRIGGER refuse_delete')
+    }
+    await first.refresh()
+    assert.deepEqual([first.bodyText, first.ticketId], ['Main Street 1', old.id])
+    assert.isNotNull(await InboundEmail.find(nameless.id))
+    assert.isNotNull(await Attachment.find(file.id))
+
     await purgeExpired({}, log)
 
     assert.isNull(await Ticket.find(old.id))
+    assert.isNull(await Attachment.find(file.id))
     assert.isNull(await InboundEmail.find(nameless.id))
     for (const row of [first, second]) {
       await row.refresh()
