@@ -1,4 +1,4 @@
-import { agentCanTakeTicket } from '../support/ticket_access.js'
+import { agentCanTakeTicket, ticketTaker } from '../support/ticket_access.js'
 import { DateTime } from 'luxon'
 import { createHash, randomBytes } from 'node:crypto'
 import { grantTtlMinutes } from '../support/guest_access.js'
@@ -196,8 +196,7 @@ export default class ChatSessionService {
 
     if (toAgentId === null && toDepartmentId === null)
       throw Object.assign(new Error('Provide an agent or a department'), { status: 400 })
-    if (toAgentId !== null && !(await agentCanTakeTicket(toAgentId, { id: ticketId })))
-      throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
+    const canTake = toAgentId === null ? null : await ticketTaker(toAgentId)
 
     // As escalated-laravel's ChatSessionService::transferChat: an agent takes
     // the chat and its ticket; a department takes the ticket, and without an
@@ -214,6 +213,9 @@ export default class ChatSessionService {
         moved.departmentId = toDepartmentId
         chat.departmentId = toDepartmentId
       }
+      // Against the department the ticket ends up in.
+      if (canTake && !(await canTake(moved, moved.departmentId, trx)))
+        throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
       if (toAgentId === null) chat.status = 'waiting'
       chat.agentId = toAgentId
       moved.assignedTo = toAgentId

@@ -226,4 +226,56 @@ test.group('Chat end route', (group) => {
     assert.equal(after.ticket.departmentId, department.id)
     assert.equal(after.session.agentId, after.ticket.assignedTo)
   })
+
+  test('a transfer to an agent and a department needs an agent of that department', async ({
+    assert,
+  }) => {
+    const { default: Department } = await import('../../src/models/department.js')
+    const sessionId = await acceptedChat()
+    const { ticket } = await chatState(sessionId)
+    const departments: number[] = []
+    for (const name of ['from', 'to']) {
+      const slug = `transfer-${name}-${sessionId}`
+      const { id } = await Department.create({ name: slug, slug } as any)
+      departments.push(id)
+    }
+    const [from, to] = departments
+    const members = () => running.db.from('escalated_department_agent')
+    const agentIn = async (id: number) => {
+      await members().whereIn('department_id', departments).delete()
+      await running.db
+        .table('escalated_department_agent')
+        .insert({ department_id: id, agent_id: TEST_USERS.agent.id })
+    }
+    await ticket.merge({ departmentId: from }).save()
+    const transfer = () =>
+      post(
+        `/support/agent/chats/${sessionId}/transfer`,
+        { agent_id: TEST_USERS.agent.id, department_id: to },
+        TEST_USERS.admin
+      )
+
+    const config = getConfig() as any
+    const { visibility } = config
+    config.visibility = 'department'
+    try {
+      await agentIn(from)
+      const refused = await transfer()
+      assert.equal(refused.status, 403, refused.text)
+      const before = await chatState(sessionId)
+      assert.equal(before.ticket.departmentId, from)
+
+      await agentIn(to)
+      const moved = await transfer()
+      assert.equal(moved.status, 200, moved.text)
+      const after = await chatState(sessionId)
+      assert.deepEqual(
+        [after.ticket.departmentId, after.ticket.assignedTo, after.session.agentId],
+        [to, TEST_USERS.agent.id, TEST_USERS.agent.id]
+      )
+    } finally {
+      config.visibility = visibility
+      await members().whereIn('department_id', departments).delete()
+    }
+  })
 })

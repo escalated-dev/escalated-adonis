@@ -12,6 +12,7 @@ import NewsletterPlanner from '../services/newsletter/newsletter_planner.js'
 import NewsletterPermissionService from '../services/newsletter/newsletter_permission_service.js'
 import NewsletterRenderer from '../services/newsletter/newsletter_renderer.js'
 import { redirectToRoute } from '../support/routing.js'
+import { affectedRows } from '../support/two_factor.js'
 import {
   assertEmail,
   assertOneOf,
@@ -256,10 +257,12 @@ export default class AdminNewsletterController {
 
     try {
       const newsletter = await this.findNewsletter(Number(ctx.params.newsletter))
-      if (newsletter.status !== 'draft') {
-        abort422('Only drafts can be deleted')
-      }
-      await newsletter.delete()
+      // In the delete itself: it may have started sending since it was loaded.
+      const deleted = await Newsletter.query()
+        .where('id', newsletter.id)
+        .where('status', 'draft')
+        .delete()
+      if (affectedRows(deleted) === 0) abort422('Only drafts can be deleted')
       redirectToRoute(ctx.response, 'escalated.admin.newsletters.index')
     } catch (error) {
       return this.handleValidation(ctx, error)

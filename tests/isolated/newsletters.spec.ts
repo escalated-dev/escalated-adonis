@@ -1,5 +1,11 @@
 import { test } from '@japa/runner'
-import { InertiaClient, sqlTimestamp, testApp, type TestApp } from '../integration/helpers/app.js'
+import {
+  InertiaClient,
+  sqlTimestamp,
+  testApp,
+  TEST_USER_HEADER,
+  type TestApp,
+} from '../integration/helpers/app.js'
 import { TEST_USERS } from '../integration/fixtures/user.js'
 import { setAccess } from '../integration/helpers/access.js'
 
@@ -433,5 +439,43 @@ test.group('Newsletters', (group) => {
       [newsletter.subject, newsletter.bodyMarkdown, newsletter.status],
       ['On the model', 'Given', 'sending']
     )
+  })
+
+  test('a newsletter that starts sending is not deleted', async ({ assert }) => {
+    const { default: Newsletter } = await import('../../src/models/newsletter/newsletter.js')
+    const { default: Controller } =
+      await import('../../src/controllers/admin_newsletter_controller.js')
+    const destroy = async (id: number) => {
+      const response = await fetch(`${running.baseUrl}${NEWSLETTERS}/${id}`, {
+        method: 'DELETE',
+        redirect: 'manual',
+        headers: {
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          [TEST_USER_HEADER]: String(TEST_USERS.admin.id),
+        },
+      })
+      await response.text()
+      return response.status
+    }
+
+    const started = await createNewsletter()
+    const controller = Controller.prototype as any
+    const { findNewsletter } = controller
+    controller.findNewsletter = async function (id: number) {
+      const found = await findNewsletter.call(this, id)
+      await Newsletter.query().where('id', id).update({ status: 'sending' })
+      return found
+    }
+    try {
+      assert.equal(await destroy(started.id), 422)
+    } finally {
+      controller.findNewsletter = findNewsletter
+    }
+    assert.isNotNull(await Newsletter.find(started.id))
+
+    const draft = await createNewsletter()
+    assert.oneOf(await destroy(draft.id), [302, 303])
+    assert.isNull(await Newsletter.find(draft.id))
   })
 })
