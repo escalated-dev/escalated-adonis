@@ -216,7 +216,15 @@ export default class ChatSessionService {
       // Against the department the ticket ends up in.
       if (canTake && !(await canTake(moved, moved.departmentId, trx)))
         throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
-      if (toAgentId === null) chat.status = 'waiting'
+      if (toAgentId === null) {
+        chat.status = 'waiting'
+      } else if (chat.status === 'waiting') {
+        // Accepted for the agent, as assignAgent() does.
+        chat.status = 'active'
+        chat.acceptedAt = DateTime.now()
+        moved.status = 'in_progress'
+        moved.ticketStatusId = null
+      }
       chat.agentId = toAgentId
       moved.assignedTo = toAgentId
       chat.lastActivityAt = DateTime.now()
@@ -251,11 +259,16 @@ export default class ChatSessionService {
       })
 
       if (toAgentId === null) {
-        const routed = await new ChatRoutingService().findAvailableAgent({
-          ticketId: ticket.id,
-          departmentId: toDepartmentId,
-        })
-        if (routed) await this.routeTo(session.id, routed)
+        try {
+          const routed = await new ChatRoutingService().findAvailableAgent({
+            ticketId: ticket.id,
+            departmentId: toDepartmentId,
+          })
+          if (routed) await this.routeTo(session.id, routed)
+        } catch (error) {
+          // The transfer is done: the chat waits in its new department.
+          console.warn('[Escalated] chat could not be routed:', (error as Error).message)
+        }
       }
 
       return session.refresh()

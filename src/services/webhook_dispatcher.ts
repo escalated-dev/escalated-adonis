@@ -74,7 +74,8 @@ export default class WebhookDispatcher {
     const body = buildRequestBody(event, payload)
     const headers = webhookHeaders(event, body, webhook.secret)
 
-    const delivery = await WebhookDelivery.create({
+    const delivery = new WebhookDelivery()
+    await this.record(delivery, {
       webhookId: webhook.id,
       event,
       payload,
@@ -92,12 +93,11 @@ export default class WebhookDispatcher {
     } catch (error) {
       if (!(error instanceof UnsafeOutboundUrlError)) throw error
 
-      delivery.merge({
+      await this.record(delivery, {
         responseCode: 0,
         responseBody: truncateResponseBody(`Blocked: ${error.message}`),
         attempts: attempt,
       })
-      await delivery.save()
 
       console.warn('[Escalated] webhook delivery blocked:', {
         webhookId: webhook.id,
@@ -113,12 +113,11 @@ export default class WebhookDispatcher {
     } catch (error) {
       const message = (error as Error).message
 
-      delivery.merge({
+      await this.record(delivery, {
         responseCode: 0,
         responseBody: truncateResponseBody(message),
         attempts: attempt,
       })
-      await delivery.save()
 
       console.warn('[Escalated] webhook delivery failed:', {
         webhookId: webhook.id,
@@ -134,16 +133,30 @@ export default class WebhookDispatcher {
     }
 
     // Outside the try: an answer that cannot be recorded is not a failed delivery.
-    delivery.merge({
+    await this.record(delivery, {
       responseCode: result.status,
       responseBody: truncateResponseBody(result.body),
       deliveredAt: DateTime.now(),
       attempts: attempt,
     })
-    await delivery.save()
 
     if (!isSuccessfulStatus(result.status) && attempt < this.maxAttempts) {
       this.retryLater(webhook, event, payload, attempt + 1)
+    }
+  }
+
+  /**
+   * Writes the delivery log. A failed write is only a warning: whether to send
+   * again depends on the answer, and other webhooks still get theirs.
+   */
+  private async record(
+    delivery: WebhookDelivery,
+    attributes: Partial<WebhookDelivery>
+  ): Promise<void> {
+    try {
+      await delivery.merge(attributes).save()
+    } catch (error) {
+      console.warn('[Escalated] webhook delivery was not logged:', (error as Error).message)
     }
   }
 

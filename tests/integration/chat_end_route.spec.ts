@@ -368,4 +368,53 @@ test.group('Chat end route', (group) => {
       Routing.prototype.findAvailableAgent = findAvailableAgent
     }
   })
+
+  async function waitingChat() {
+    const { default: ChatSession } = await import('../../src/models/chat_session.js')
+    const sessionId = await acceptedChat()
+    const { ticket } = await chatState(sessionId)
+    await ChatSession.query()
+      .where('id', sessionId)
+      .update({ status: 'waiting', agent_id: null, accepted_at: null })
+    await ticket.merge({ status: 'open', assignedTo: null }).save()
+    return sessionId
+  }
+
+  test('a waiting chat transferred to an agent is accepted', async ({ assert }) => {
+    const sessionId = await waitingChat()
+    const moved = await post(
+      `/support/agent/chats/${sessionId}/transfer`,
+      { agent_id: TEST_USERS.admin.id },
+      TEST_USERS.agent
+    )
+    assert.equal(moved.status, 200, moved.text)
+    const { session, ticket } = await chatState(sessionId)
+    assert.deepEqual([session.status, session.agentId], ['active', TEST_USERS.admin.id])
+    assert.isNotNull(session.acceptedAt)
+    assert.deepEqual([ticket.status, ticket.assignedTo], ['in_progress', TEST_USERS.admin.id])
+  })
+
+  test('a transfer to a department stands when routing it fails', async ({ assert }) => {
+    const { default: Department } = await import('../../src/models/department.js')
+    const { default: Routing } = await import('../../src/services/chat_routing_service.js')
+    const sessionId = await acceptedChat()
+    const slug = `unrouted-${sessionId}`
+    const department = await Department.create({ name: slug, slug } as any)
+    const { findAvailableAgent } = Routing.prototype
+    Routing.prototype.findAvailableAgent = async () => {
+      throw new Error('user lookup failed')
+    }
+    try {
+      const moved = await post(
+        `/support/agent/chats/${sessionId}/transfer`,
+        { department_id: department.id },
+        TEST_USERS.agent
+      )
+      assert.equal(moved.status, 200, moved.text)
+      const { status, agent_id: agentId, department_id: departmentId } = moved.data.session
+      assert.deepEqual([status, agentId, departmentId], ['waiting', null, department.id])
+    } finally {
+      Routing.prototype.findAvailableAgent = findAvailableAgent
+    }
+  })
 })
