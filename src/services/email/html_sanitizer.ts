@@ -69,6 +69,16 @@ const MAX_DEPTH = 500
 
 /** HTML lets these stay open; writing a closing tag nobody wrote would add empty paragraphs. */
 const OPTIONAL_END = new Set(['p', 'li', 'tr', 'td', 'th', 'thead', 'tbody'])
+/** Opening one of these ends the open tags listed for it, when their end tags were left out. */
+const ENDS: Record<string, string[]> = {
+  p: ['p'],
+  li: ['li'],
+  td: ['td', 'th'],
+  th: ['td', 'th'],
+  tr: ['tr'],
+  thead: ['thead', 'tbody'],
+  tbody: ['thead', 'tbody'],
+}
 const TABLE_PARTS = new Set(['thead', 'tbody', 'tr', 'td', 'th'])
 
 export function sanitizeInboundHtml(source: string): string {
@@ -118,6 +128,7 @@ export function sanitizeInboundHtml(source: string): string {
 
     if (!TAGS.has(tag.name)) continue
     if (!VOID_TAGS.has(tag.name)) {
+      endSiblings(open, tag.name)
       if (open.length >= MAX_DEPTH) continue
       open.push(tag.name)
     }
@@ -190,6 +201,18 @@ function readTag(html: string, from: number) {
 
   // The body ended inside the tag: there is no such tag.
   return { name: '', attributes: found, end: html.length }
+}
+
+/** Forgets the sibling that `name` ends, and what is open in it. Browsers do the same, so nothing is written. */
+function endSiblings(open: string[], name: string): void {
+  const siblings = ENDS[name]
+  if (!siblings) return
+  for (let at = open.length - 1; at >= 0 && OPTIONAL_END.has(open[at]); at--) {
+    if (siblings.includes(open[at])) {
+      open.length = at
+      return
+    }
+  }
 }
 
 /** Closes the nearest open `name` and what is open inside it, but nothing outside the table cell. */

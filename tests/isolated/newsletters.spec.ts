@@ -286,4 +286,65 @@ test.group('Newsletters', (group) => {
     const refused = await send({ status: 'scheduled', body_markdown: 'Edited' })
     assert.deepEqual(refused, [true, 'scheduled', 'Edited'])
   })
+
+  test('scheduling saves the whole form over an edit made meanwhile', async ({ assert }) => {
+    const { default: Newsletter } = await import('../../src/models/newsletter/newsletter.js')
+    const newsletter = await createNewsletter()
+    const transaction = Newsletter.transaction
+    ;(Newsletter as any).transaction = async function (...args: any[]) {
+      await Newsletter.query().where('id', newsletter.id).update({ body_markdown: 'Edited' })
+      return (transaction as any).apply(this, args)
+    }
+    try {
+      await new InertiaClient(running.baseUrl, { user: TEST_USERS.admin }).visit(
+        'PUT',
+        `${NEWSLETTERS}/${newsletter.id}`,
+        {
+          data: {
+            subject: 'Approved',
+            from_email: 'news@example.test',
+            target_list_id: newsletter.targetListId,
+            body_markdown: 'Approved text',
+            status: 'scheduled',
+            scheduled_at: new Date(Date.now() + 86_400_000).toISOString(),
+          },
+        }
+      )
+    } finally {
+      delete (Newsletter as any).transaction
+      if (Newsletter.transaction !== transaction) (Newsletter as any).transaction = transaction
+    }
+    await newsletter.refresh()
+    assert.deepEqual([newsletter.status, newsletter.bodyMarkdown], ['scheduled', 'Approved text'])
+  })
+
+  test('a newsletter that cannot be planned does not stop the others', async ({ assert }) => {
+    const { default: Planner } = await import('../../src/services/newsletter/newsletter_planner.js')
+    const { DateTime } = await import('luxon')
+    const scheduledAt = DateTime.now().minus({ minutes: 1 })
+    const broken = await createNewsletter({ status: 'scheduled', scheduledAt })
+    const fine = await createNewsletter({ status: 'scheduled', scheduledAt })
+    const planDue = Planner.prototype.planDue
+    Planner.prototype.planDue = async function (newsletter) {
+      if (newsletter.id === broken.id) throw new Error('too many recipients')
+      return planDue.call(this, newsletter)
+    }
+    // The test app has no mail service; sending is not what this checks.
+    running.app.container.bindValue('mail.manager' as any, { send: async () => {} } as any)
+    const ace = await running.app.container.make('ace')
+    ace.ui.switchMode('raw')
+    await ace.boot()
+    try {
+      await ace.exec('escalated:newsletters:dispatch', [])
+    } finally {
+      Planner.prototype.planDue = planDue
+    }
+    await broken.refresh()
+    await fine.refresh()
+    assert.equal(broken.status, 'scheduled')
+    assert.notEqual(fine.status, 'scheduled')
+    assert.isTrue(
+      ace.ui.logger.getLogs().some(({ message }) => message.includes('too many recipients'))
+    )
+  })
 })

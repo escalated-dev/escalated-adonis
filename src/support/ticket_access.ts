@@ -271,8 +271,9 @@ export async function agentCanTakeTicket(
   if (!(await passesStaffGate('isAgent', user)) && !(await passesStaffGate('isAdmin', user))) {
     return false
   }
-  if (departmentId === undefined) return agentCanAccessTicket(userId, ticket)
-  if (!restrictedTicketAccess() || (await passesStaffGate('isAdmin', user))) return true
+  if (!restrictedTicketAccess()) return true
+  if (departmentId === undefined) return userCanAccessTicket(user, ticket)
+  if (await passesStaffGate('isAdmin', user)) return true
 
   // The checks of ticketPredicate(), with the new department.
   return withoutTicketAccess(async () => {

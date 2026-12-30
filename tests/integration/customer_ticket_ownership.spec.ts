@@ -250,4 +250,26 @@ test.group('Customer ticket ownership', (group) => {
     }
     assert.equal(error?.message, 'database is down')
   })
+
+  test('checking an assignee reads the user once', async ({ assert }) => {
+    const { agentCanTakeTicket } = await import('../../src/support/ticket_access.js')
+    const { getConfig } = await import('../../src/helpers/config.js')
+    const ticket = await ticketFor(TEST_USERS.customer.id)
+    const config = getConfig() as any
+    const { userModel, visibility } = config
+    let reads = 0
+    config.visibility = 'department'
+    config.userModel = class {
+      static async find() {
+        reads++
+        return TEST_USERS.agent
+      }
+    }
+    try {
+      assert.isFalse(await agentCanTakeTicket(TEST_USERS.agent.id, ticket))
+      assert.equal(reads, 1)
+    } finally {
+      Object.assign(config, { userModel, visibility })
+    }
+  })
 })

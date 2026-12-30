@@ -236,10 +236,10 @@ export default class AdminNewsletterController {
             .where('id', newsletter.id)
             .forUpdate()
             .first()
-          if (locked?.status !== newsletter.status) abort422(changed)
-          newsletter.useTransaction(trx)
-          newsletter.merge(data)
-          await newsletter.save()
+          if (!locked || locked.status !== newsletter.status) abort422(changed)
+          // The row as it is now, so the whole form is saved over any edit
+          // made since it was loaded.
+          await locked.merge(data).save()
         })
       }
 
