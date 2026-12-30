@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.20] - 2026-12-30
+
 ### Changed
 
 - Require `postal-mime` 4.3.1. IMAP mail whose sender mail programs would disagree on has no sender address any more, so it is not imported and stays unread.
