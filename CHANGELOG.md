@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.21] - 2026-12-30
+
 ### Security
 
 - With roles and permissions on, internal notes sent through the API need `reply.create_internal`, and a macro needs the permission of each of its actions.
