@@ -6,7 +6,7 @@ Escalated supports framework-agnostic plugins built with the [Plugin SDK](https:
 
 ### Installing Plugins
 
-The runtime and the plugins are not on npm yet. Build them from their GitHub releases and install the packages in your project, as the [runtime installation guide](https://github.com/escalated-dev/escalated-plugin-runtime/blob/master/docs/installation.md) shows.
+The plugins are not on npm yet. Build them from their GitHub releases and install the packages in your project, as the [runtime installation guide](https://github.com/escalated-dev/escalated-plugin-runtime/blob/master/docs/installation.md) shows for the Slack plugin. AdonisJS loads the plugins itself, so leave out the runtime.
 
 ### Enabling SDK Plugins
 
