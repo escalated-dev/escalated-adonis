@@ -184,9 +184,12 @@ export function webhookHeaders(
   return headers
 }
 
-/** Truncate a response body to at most `max` characters (default 2000). */
+/**
+ * Truncate a response body to at most `max` characters (default 2000), without
+ * NUL characters, which PostgreSQL refuses to store.
+ */
 export function truncateResponseBody(text: string, max: number = MAX_RESPONSE_BODY): string {
-  return (text ?? '').slice(0, max)
+  return (text ?? '').replaceAll('\0', '').slice(0, max)
 }
 
 /** Whether an HTTP status code counts as a successful delivery (2xx). */
@@ -237,17 +240,22 @@ export async function deliverWebhook(
   }
 }
 
-/** The first bytes of a response body. The rest is not read: breaking out closes the stream. */
+/**
+ * The first bytes of a response body. The rest is not read: breaking out closes
+ * the stream. One that breaks off gives what arrived, as the status is known.
+ */
 async function readPrefix(stream: AsyncIterable<any> | null, maxBytes: number): Promise<string> {
   const chunks: Uint8Array[] = []
   let length = 0
   if (stream && maxBytes === 0) await (stream as any).cancel?.()
   else if (stream) {
-    for await (const chunk of stream) {
-      chunks.push(chunk)
-      length += chunk.length
-      if (length >= maxBytes) break
-    }
+    try {
+      for await (const chunk of stream) {
+        chunks.push(chunk)
+        length += chunk.length
+        if (length >= maxBytes) break
+      }
+    } catch {}
   }
   return Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8')
 }
@@ -271,6 +279,7 @@ function postTo(
   }
 
   return new Promise((resolve, reject) => {
+    let answered: number | undefined
     const target = new URL(url)
     const send = target.protocol === 'https:' ? httpsRequest : httpRequest
     // Node's client never follows a redirect.
@@ -278,7 +287,12 @@ function postTo(
       target,
       {
         method: 'POST',
-        headers: { 'Accept': '*/*', 'User-Agent': 'node', ...headers },
+        headers: {
+          'Accept': '*/*',
+          'User-Agent': 'node',
+          ...headers,
+          'Accept-Encoding': 'identity',
+        },
         // No shared connection: it may be open to another address.
         agent: false,
         lookup,
@@ -286,7 +300,10 @@ function postTo(
       },
       (response) => {
         const status = response.statusCode ?? 0
-        if (maxBytes === 0) {
+        answered = status
+        // Compressed all the same: this client does not decode, so leave it out.
+        const encoded = (response.headers['content-encoding'] ?? 'identity') !== 'identity'
+        if (maxBytes === 0 || encoded) {
           resolve({ status, body: '' })
           response.destroy()
           return
@@ -294,7 +311,10 @@ function postTo(
         readPrefix(response, maxBytes).then((text) => resolve({ status, body: text }), reject)
       }
     )
-    outgoing.on('error', reject)
+    outgoing.on('error', (error) => {
+      if (answered === undefined) reject(error)
+      else resolve({ status: answered, body: '' })
+    })
     outgoing.end(body)
   })
 }

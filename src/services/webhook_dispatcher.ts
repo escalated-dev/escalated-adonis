@@ -10,6 +10,7 @@ import {
   isSuccessfulStatus,
   truncateResponseBody,
   webhookHeaders,
+  type DeliveryResult,
 } from '../support/webhook_events.js'
 import { assertPublicHttpUrl, UnsafeOutboundUrlError } from '../support/outbound_url.js'
 import { allowPrivateWebhookUrls } from '../helpers/config.js'
@@ -106,20 +107,9 @@ export default class WebhookDispatcher {
       return
     }
 
+    let result: DeliveryResult
     try {
-      const result = await deliverWebhook(webhook.url, body, headers, this.timeoutMs, addresses)
-
-      delivery.merge({
-        responseCode: result.status,
-        responseBody: truncateResponseBody(result.body),
-        deliveredAt: DateTime.now(),
-        attempts: attempt,
-      })
-      await delivery.save()
-
-      if (!isSuccessfulStatus(result.status) && attempt < this.maxAttempts) {
-        this.retryLater(webhook, event, payload, attempt + 1)
-      }
+      result = await deliverWebhook(webhook.url, body, headers, this.timeoutMs, addresses)
     } catch (error) {
       const message = (error as Error).message
 
@@ -140,6 +130,20 @@ export default class WebhookDispatcher {
       if (attempt < this.maxAttempts) {
         this.retryLater(webhook, event, payload, attempt + 1)
       }
+      return
+    }
+
+    // Outside the try: an answer that cannot be recorded is not a failed delivery.
+    delivery.merge({
+      responseCode: result.status,
+      responseBody: truncateResponseBody(result.body),
+      deliveredAt: DateTime.now(),
+      attempts: attempt,
+    })
+    await delivery.save()
+
+    if (!isSuccessfulStatus(result.status) && attempt < this.maxAttempts) {
+      this.retryLater(webhook, event, payload, attempt + 1)
     }
   }
 

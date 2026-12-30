@@ -2,6 +2,7 @@ import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { gzipSync } from 'node:zlib'
 import {
   WEBHOOK_EVENTS,
   ESCALATED_EVENT_WEBHOOK_MAP,
@@ -295,6 +296,33 @@ describe('deliverWebhook — real HTTP round-trip', () => {
       endless.closeAllConnections()
       await new Promise<void>((resolve) => endless.close(() => resolve()))
     }
+  })
+
+  it('counts an answer whose body is encoded, or breaks off', async () => {
+    const encodings: (string | undefined)[] = []
+    const odd = createServer((req, res) => {
+      encodings.push(req.headers['accept-encoding'] as string)
+      if (req.url === '/gzip') {
+        res.writeHead(200, { 'Content-Encoding': 'gzip' })
+        res.end(gzipSync('received'))
+      } else {
+        res.writeHead(200, { 'Content-Length': '100' })
+        res.write('part')
+        setTimeout(() => res.destroy(), 50)
+      }
+    })
+    await new Promise<void>((resolve) => odd.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(odd.address() as AddressInfo).port}`
+    try {
+      const gzip = await deliverWebhook(`${url}/gzip`, '{}', {}, 3000, ['127.0.0.1'])
+      assert.deepEqual(gzip, { status: 200, body: '' })
+      assert.deepEqual(encodings, ['identity'])
+      const broken = await deliverWebhook(`${url}/broken`, '{}', {}, 3000, ['127.0.0.1'])
+      assert.equal(broken.status, 200)
+    } finally {
+      await new Promise<void>((resolve) => odd.close(() => resolve()))
+    }
+    assert.equal(truncateResponseBody('a\0b'), 'ab')
   })
 
   it('reads the protocol as the URL parser does', async () => {

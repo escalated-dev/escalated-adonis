@@ -125,19 +125,20 @@ export default class WidgetChatController {
     await quietly(() => seeTicketCustomer(ticket))
 
     // Attempt auto-assignment
-    let agentId = await this.routingService.findAvailableAgent({
-      ticketId: ticket.id,
-      departmentId,
-      metadata,
-    })
-
-    let status: string = agentId ? 'active' : 'waiting'
-    if (agentId && !(await this.chatService.routeTo(session.id, agentId))) {
-      // An agent accepted it first: the chat is theirs, and may have ended.
-      await session.refresh()
-      agentId = session.agentId
-      status = session.status
+    try {
+      const routed = await this.routingService.findAvailableAgent({
+        ticketId: ticket.id,
+        departmentId,
+        metadata,
+      })
+      if (routed) await this.chatService.routeTo(session.id, routed)
+    } catch (failure) {
+      // The chat exists and its code is spent: the visitor needs the token.
+      console.warn('[Escalated] chat could not be routed:', (failure as Error).message)
     }
+    // An agent may have accepted it first, and even ended it.
+    await session.refresh()
+    const { agentId, status } = session
 
     const names = new AgentNames()
     const visitorName = guestName(session, ticket)

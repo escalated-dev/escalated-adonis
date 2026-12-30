@@ -344,4 +344,28 @@ test.group('Chat end route', (group) => {
       Routing.prototype.findAvailableAgent = findAvailableAgent
     }
   })
+
+  test('a visitor keeps the chat when routing it fails', async ({ assert }) => {
+    const { default: Routing } = await import('../../src/services/chat_routing_service.js')
+    const { findAvailableAgent } = Routing.prototype
+    Routing.prototype.findAvailableAgent = async () => {
+      throw new Error('user lookup failed')
+    }
+    try {
+      const path = WIDGET + '/chat/start'
+      const body = await withGuestProof('POST', path, {
+        name: 'Erin Visitor',
+        email: `erin-${Date.now()}-${++sequence}@example.com`,
+        message: '',
+      })
+      const started = await post(path, body, null)
+      assert.equal(started.status, 201, started.text)
+      assert.equal(started.data.status, 'waiting')
+      assert.isNull(started.data.agent)
+      const { session } = await chatState(await chatSessionIdFor(started.data.visitor_token))
+      assert.equal(session.status, 'waiting')
+    } finally {
+      Routing.prototype.findAvailableAgent = findAvailableAgent
+    }
+  })
 })
