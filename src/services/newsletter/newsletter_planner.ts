@@ -19,15 +19,11 @@ export default class NewsletterPlanner {
    * another server took it, or it was edited since it was loaded.
    */
   async planDue(newsletter: Newsletter): Promise<boolean> {
-    const loaded = await Newsletter.find(newsletter.id)
+    const due = (query: any) =>
+      query.where('status', 'scheduled').where('scheduled_at', '<=', DateTime.now().toSQL()!)
+    const loaded = await due(Newsletter.query().where('id', newsletter.id)).first()
     if (!loaded) return false
-    return this.start(
-      newsletter,
-      {},
-      (query) =>
-        query.where('status', 'scheduled').where('scheduled_at', '<=', DateTime.now().toSQL()!),
-      loaded
-    )
+    return this.start(newsletter, {}, due, loaded)
   }
 
   /**

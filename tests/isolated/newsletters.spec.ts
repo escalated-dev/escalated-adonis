@@ -197,7 +197,13 @@ test.group('Newsletters', (group) => {
       const newsletter = await createNewsletter({ status: 'scheduled', scheduledAt })
       const loaded = await Newsletter.findOrFail(newsletter.id)
       await newsletter.merge(change as any).save()
-      assert.isFalse(await planner.planDue(loaded))
+      // Without reading the recipients.
+      const unread = {
+        resolveSendable: async () => {
+          throw new Error('recipients were read')
+        },
+      }
+      assert.isFalse(await new NewsletterPlanner(unread as any).planDue(loaded))
       await newsletter.refresh()
       assert.equal(newsletter.status, change.status)
     }

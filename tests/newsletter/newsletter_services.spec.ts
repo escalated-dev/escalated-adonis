@@ -192,7 +192,8 @@ test('a target is found in a newsletter only as a whole URL', ({ assert }) => {
     ' [Guide](https://b.test/Guide_(v2)) (see https://b.test/page). https://b.test.evil.test/' +
     ' &lt;https://b.test/auto&gt;' +
     ' [Home](https://shop.test)[Offers](https://shop.test/sale_(b))[https://shop.test/c](https://shop.test/d)' +
-    ' https://b.test/?to=https://nested.test/'
+    ' https://b.test/?to=https://nested.test/' +
+    ' [Menu](https://shop.test/café) https://shop.test/thé.'
   for (const url of [
     'https://a.test/Guide_(v2)',
     'https://a.test/c?items[]=4&b=1',
@@ -202,6 +203,8 @@ test('a target is found in a newsletter only as a whole URL', ({ assert }) => {
     'https://shop.test',
     'https://shop.test/sale_(b)',
     'https://shop.test/d',
+    'https://shop.test/caf%C3%A9',
+    'https://shop.test/th%C3%A9',
   ]) {
     assert.isTrue(occursIn(html, url), url)
   }
@@ -212,6 +215,7 @@ test('a target is found in a newsletter only as a whole URL', ({ assert }) => {
     'https://c.test/',
     'https://shop.test/sale_',
     'https://nested.test/',
+    'https://shop.test/caf%C3%A8',
   ]) {
     assert.isFalse(occursIn(html, url), url)
   }

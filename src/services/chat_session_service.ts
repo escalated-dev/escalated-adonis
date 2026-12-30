@@ -1,4 +1,4 @@
-import { agentCanTakeTicket, ticketTaker } from '../support/ticket_access.js'
+import { agentCanTakeTicket, ticketTaker, withoutTicketAccess } from '../support/ticket_access.js'
 import { DateTime } from 'luxon'
 import { createHash, randomBytes } from 'node:crypto'
 import { grantTtlMinutes } from '../support/guest_access.js'
@@ -225,37 +225,41 @@ export default class ChatSessionService {
       return { session: chat, ticket: moved, previousAgentId: previous }
     })
 
-    if (toAgentId !== null) {
-      await emitter.emit(ESCALATED_EVENTS.TICKET_ASSIGNED, {
-        ticket,
-        agentId: toAgentId,
-      })
-    }
+    // The ticket may have left the departments the caller sees; what follows a
+    // completed transfer must not depend on that.
+    return withoutTicketAccess(async () => {
+      if (toAgentId !== null) {
+        await emitter.emit(ESCALATED_EVENTS.TICKET_ASSIGNED, {
+          ticket,
+          agentId: toAgentId,
+        })
+      }
 
-    if (previousAgentId) {
-      await emitter.emit(ESCALATED_EVENTS.TICKET_UNASSIGNED, {
-        ticket,
-        previousAgentId,
-      })
-    }
+      if (previousAgentId) {
+        await emitter.emit(ESCALATED_EVENTS.TICKET_UNASSIGNED, {
+          ticket,
+          previousAgentId,
+        })
+      }
 
-    await emitter.emit(ESCALATED_EVENTS.CHAT_TRANSFERRED, {
-      ticket,
-      sessionId: session.id,
-      fromAgentId: previousAgentId ?? null,
-      toAgentId,
-      toDepartmentId,
+      await emitter.emit(ESCALATED_EVENTS.CHAT_TRANSFERRED, {
+        ticket,
+        sessionId: session.id,
+        fromAgentId: previousAgentId ?? null,
+        toAgentId,
+        toDepartmentId,
+      })
+
+      if (toAgentId === null) {
+        const routed = await new ChatRoutingService().findAvailableAgent({
+          ticketId: ticket.id,
+          departmentId: toDepartmentId,
+        })
+        if (routed) await this.routeTo(session.id, routed)
+      }
+
+      return session.refresh()
     })
-
-    if (toAgentId === null) {
-      const routed = await new ChatRoutingService().findAvailableAgent({
-        ticketId: ticket.id,
-        departmentId: toDepartmentId,
-      })
-      if (routed) await this.routeTo(session.id, routed)
-    }
-
-    return session.refresh()
   }
 
   /**

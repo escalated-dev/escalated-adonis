@@ -278,4 +278,45 @@ test.group('Chat end route', (group) => {
       await members().whereIn('department_id', departments).delete()
     }
   })
+
+  test('an agent can transfer a chat out of their own department', async ({ assert }) => {
+    const { default: Department } = await import('../../src/models/department.js')
+    const { default: emitter } = await import('@adonisjs/core/services/emitter')
+    const { ESCALATED_EVENTS } = await import('../../src/events/index.js')
+    const config = getConfig() as any
+    const { visibility } = config
+
+    for (const agentId of [TEST_USERS.admin.id, null]) {
+      const sessionId = await acceptedChat()
+      const { ticket } = await chatState(sessionId)
+      const [from, to] = await Department.createMany(
+        ['out', 'in'].map((name) => ({ name, slug: `${name}-${sessionId}` })) as any
+      )
+      await ticket.merge({ departmentId: from.id }).save()
+      await running.db
+        .table('escalated_department_agent')
+        .insert({ department_id: from.id, agent_id: TEST_USERS.agent.id })
+
+      const events: any[] = []
+      const off = emitter.on(ESCALATED_EVENTS.CHAT_TRANSFERRED as any, (data: any) => {
+        events.push(data)
+      })
+      config.visibility = 'department'
+      try {
+        const moved = await post(
+          `/support/agent/chats/${sessionId}/transfer`,
+          { agent_id: agentId, department_id: to.id },
+          TEST_USERS.agent
+        )
+        assert.equal(moved.status, 200, moved.text)
+        assert.equal(moved.data.session.department_id, to.id)
+        assert.equal(moved.data.session.agent_id, agentId)
+        assert.lengthOf(events, 1)
+      } finally {
+        off()
+        config.visibility = visibility
+        await running.db.from('escalated_department_agent').where('department_id', from.id).delete()
+      }
+    }
+  })
 })
