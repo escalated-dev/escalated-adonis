@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Require `postal-mime` 4.3.1. Inbound mail names no sender when mail programs would disagree on the address.
+- Require `postal-mime` 4.3.1. IMAP mail whose sender mail programs would disagree on has no sender address any more, so it is not imported and stays unread.
 
 ## [0.7.19] - 2026-12-29
 
