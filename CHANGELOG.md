@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.7.19] - 2026-12-29
+
 ### Security
 
 - The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
