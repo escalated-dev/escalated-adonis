@@ -989,4 +989,48 @@ test.group('Roles & permissions', (group) => {
       assert.deepEqual(await send(), [302, 'resolved'])
     })
   }
+
+  test('no other form of a solved status gets past ticket.close', async ({ assert }) => {
+    const { default: CustomStatus } = await import('../../src/models/custom_status.js')
+    const custom = await CustomStatus.create({
+      label: 'Solved in any form',
+      slug: 'solved_any_form',
+      category: 'solved',
+      color: '#8b5cf6',
+      position: 0,
+      isDefault: false,
+      isSystem: false,
+    } as any)
+    enforce()
+    await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'ticket.edit', 'macro.view'])
+    const token = await tokenFor(TEST_USERS.agent)
+    const agent = (path: string, data: object) =>
+      as(TEST_USERS.agent).visit('POST', `/support/agent/tickets/${path}`, { data })
+
+    const slug = custom.slug
+    const forms = [slug, [slug], { slug }, custom.id, String(custom.id), ['resolved'], ' resolved']
+    for (const value of forms) {
+      const ticket = await openTicket()
+      const { id, reference } = ticket
+      const { id: macroId } = await macro([{ type: 'status', value }])
+      const send = {
+        single: () => agent(`${reference}/status`, { status: value }),
+        api: () => api('PATCH', `/tickets/${reference}/status`, token, { status: value }),
+        bulk: () => agent('bulk', { ticket_ids: [id], action: 'status', value }),
+        macro: () => agent(`${reference}/macro`, { macro_id: macroId }),
+      }
+      for (const [way, request] of Object.entries(send)) {
+        const { status } = await request()
+        await ticket.refresh()
+        assert.equal(ticket.status, 'open', `${way}: ${JSON.stringify(value)}`)
+        if (value === slug) assert.equal(status, 403, way)
+      }
+    }
+
+    await giveRoleWith(TEST_USERS.agent, ['ticket.close'])
+    const ticket = await openTicket()
+    await api('PATCH', `/tickets/${ticket.reference}/status`, token, { status: slug })
+    await ticket.refresh()
+    assert.equal(ticket.status, 'resolved')
+  })
 })
