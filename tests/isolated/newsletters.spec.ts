@@ -484,4 +484,74 @@ test.group('Newsletters', (group) => {
     assert.oneOf(await destroy(draft.id), [302, 303])
     assert.isNull(await Newsletter.find(draft.id))
   })
+
+  test('a newsletter with bigint user keys is planned', async ({ assert }) => {
+    const { default: Newsletter } = await import('../../src/models/newsletter/newsletter.js')
+    const { default: Planner } = await import('../../src/services/newsletter/newsletter_planner.js')
+    const { DateTime } = await import('luxon')
+    const { id } = await createNewsletter({
+      status: 'scheduled',
+      scheduledAt: DateTime.now().minus({ minutes: 1 }),
+      createdBy: TEST_USERS.admin.id,
+    })
+    // As a database driver set to return bigint does.
+    const column = Newsletter.$getColumn('createdBy')!
+    const { consume } = column
+    column.consume = (value) => (value === null ? null : BigInt(value))
+    try {
+      assert.isTrue(await new Planner().planDue(await Newsletter.findOrFail(id)))
+    } finally {
+      column.consume = consume
+    }
+  })
+
+  test('planned deliveries are stored as the model stores them, without a model each', async ({
+    assert,
+  }) => {
+    const { default: Contact } = await import('../../src/models/contact.js')
+    const { default: Delivery } = await import('../../src/models/newsletter/newsletter_delivery.js')
+    const { default: Planner } = await import('../../src/services/newsletter/newsletter_planner.js')
+    const { DateTime } = await import('luxon')
+    const ids: number[] = []
+    const now = sqlTimestamp()
+    for (let i = 0; i < 501; i++) {
+      const [id] = await running.db
+        .table('escalated_contacts')
+        .insert({ email: `many-${i}@example.test`, name: 'M', created_at: now, updated_at: now })
+      ids.push(Number(id))
+    }
+    const newsletter = await createNewsletter()
+    const reference = await createNewsletter()
+    const { createMany } = Delivery
+    Delivery.createMany = async () => {
+      throw new Error('a model for each delivery')
+    }
+    try {
+      assert.isTrue(await new Planner({ resolveSendable: async () => ids } as any).plan(newsletter))
+    } finally {
+      Delivery.createMany = createMany
+    }
+    await Delivery.create({
+      newsletterId: reference.id,
+      contactId: ids[0],
+      emailAtSend: 'many-0@example.test',
+      status: 'pending',
+      trackingToken: 'r'.repeat(40),
+      attemptCount: 0,
+      isTest: false,
+      createdAt: DateTime.now(),
+    } as any)
+
+    const rows = (id: number) =>
+      running.db.from('escalated_newsletter_deliveries').where('newsletter_id', id).orderBy('id')
+    const planned = await rows(newsletter.id)
+    assert.lengthOf(planned, 501)
+    const [expected] = await rows(reference.id)
+    const { id, newsletter_id: owner, tracking_token: token, created_at: at, ...rest } = planned[0]
+    assert.equal(owner, newsletter.id)
+    assert.match(token, /^[0-9a-f]{40}$/)
+    assert.equal(String(at).length, String(expected.created_at).length)
+    assert.isBelow(id, expected.id)
+    assert.containsSubset(expected, rest)
+  })
 })

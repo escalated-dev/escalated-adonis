@@ -319,4 +319,29 @@ test.group('Chat end route', (group) => {
       }
     }
   })
+
+  test('a chat that ended while it was routed is not reported as open', async ({ assert }) => {
+    const { default: Routing } = await import('../../src/services/chat_routing_service.js')
+    const { default: ChatSession } = await import('../../src/models/chat_session.js')
+    const { findAvailableAgent } = Routing.prototype
+    Routing.prototype.findAvailableAgent = async ({ ticketId }: any) => {
+      await ChatSession.query()
+        .where('ticket_id', ticketId)
+        .update({ status: 'ended', agent_id: TEST_USERS.agent.id })
+      return TEST_USERS.agent.id
+    }
+    try {
+      const path = WIDGET + '/chat/start'
+      const body = await withGuestProof('POST', path, {
+        name: 'Erin Visitor',
+        email: `erin-${Date.now()}-${++sequence}@example.com`,
+        message: '',
+      })
+      const started = await post(path, body, null)
+      assert.equal(started.status, 201, started.text)
+      assert.equal(started.data.status, 'ended')
+    } finally {
+      Routing.prototype.findAvailableAgent = findAvailableAgent
+    }
+  })
 })

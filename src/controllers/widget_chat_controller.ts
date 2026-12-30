@@ -131,10 +131,12 @@ export default class WidgetChatController {
       metadata,
     })
 
+    let status: string = agentId ? 'active' : 'waiting'
     if (agentId && !(await this.chatService.routeTo(session.id, agentId))) {
-      // An agent accepted it first: the chat is theirs.
+      // An agent accepted it first: the chat is theirs, and may have ended.
       await session.refresh()
       agentId = session.agentId
+      status = session.status
     }
 
     const names = new AgentNames()
@@ -154,7 +156,7 @@ export default class WidgetChatController {
       visitor_token: visitorToken,
       // The token stops working after this; the visitor starts a new chat.
       expires_at: visitorTokenExpiresAt.toISO(),
-      status: agentId ? 'active' : 'waiting',
+      status,
       agent_name: agentName,
       messages: firstReply ? [await serializeMessage(firstReply, session, visitorName, names)] : [],
       agent: agentName ? { name: agentName } : null,

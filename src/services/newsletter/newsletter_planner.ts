@@ -8,6 +8,13 @@ import NewsletterDelivery from '../../models/newsletter/newsletter_delivery.js'
 import BounceSuppressionStore from './bounce_suppression_store.js'
 import ContactSegmentResolver from './contact_segment_resolver.js'
 
+/** The stored values, to compare. A driver may return a bigint, which JSON has no form for. */
+function snapshot(newsletter: Newsletter | null): string {
+  return JSON.stringify(newsletter?.$attributes ?? null, (_, value) =>
+    typeof value === 'bigint' ? String(value) : value
+  )
+}
+
 export default class NewsletterPlanner {
   constructor(
     private readonly segments = new ContactSegmentResolver(),
@@ -59,7 +66,7 @@ export default class NewsletterPlanner {
           .where('id', loaded.id)
           .forUpdate()
           .first()
-        if (JSON.stringify(locked?.$attributes) !== JSON.stringify(loaded.$attributes)) return false
+        if (snapshot(locked) !== snapshot(loaded)) return false
       }
       if (newsletter.$isPersisted) {
         const claim = still(Newsletter.query({ client: trx }).where('id', newsletter.id))
@@ -73,15 +80,22 @@ export default class NewsletterPlanner {
       newsletter.useTransaction(trx)
       newsletter.merge({ ...changes, status: 'sending', summaryTotal: rows.length })
       await newsletter.save()
+      const createdAt = DateTime.now().toFormat(trx.dialect.dateTimeFormat)
       for (let i = 0; i < rows.length; i += 500) {
-        const batch = rows.slice(i, i + 500).map((row) => ({ ...row, newsletterId: newsletter.id }))
-        await NewsletterDelivery.createMany(batch as any, { client: trx })
+        // Not createMany(): the transaction would keep every model until it commits.
+        const batch = rows.slice(i, i + 500).map((row) => ({
+          ...row,
+          newsletter_id: newsletter.id,
+          created_at: createdAt,
+        }))
+        await trx.table(NewsletterDelivery.table).multiInsert(batch)
       }
       return true
     })
   }
 
-  private async deliveries(list: NewsletterList): Promise<Array<Partial<NewsletterDelivery>>> {
+  /** The columns of the deliveries, without the newsletter and the time. */
+  private async deliveries(list: NewsletterList): Promise<Array<Record<string, unknown>>> {
     const contactIds = await this.segments.resolveSendable(list)
     if (contactIds.length === 0) return []
 
@@ -90,17 +104,16 @@ export default class NewsletterPlanner {
     const sendableEmails = await this.bounces.filterSendable(contacts.map((c) => c.email))
     const sendable = new Set(sendableEmails.map((e) => e.toLowerCase()))
 
-    const rows: Array<Partial<NewsletterDelivery>> = []
+    const rows: Array<Record<string, unknown>> = []
     for (const contact of contacts) {
       if (!sendable.has(contact.email.toLowerCase())) continue
       rows.push({
-        contactId: contact.id,
-        emailAtSend: contact.email,
+        contact_id: contact.id,
+        email_at_send: contact.email,
         status: 'pending',
-        trackingToken: randomBytes(20).toString('hex'),
-        attemptCount: 0,
-        isTest: false,
-        createdAt: DateTime.now(),
+        tracking_token: randomBytes(20).toString('hex'),
+        attempt_count: 0,
+        is_test: false,
       })
     }
 
