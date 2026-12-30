@@ -188,4 +188,44 @@ test.group('Customer ticket ownership', (group) => {
       `'=name,b,c,d,e,f\n'=1+1,' @x,-5,-5,"a\rb","'+a,""b""!"`
     )
   })
+
+  test('the payload follows a snake_case naming strategy', async ({ assert }) => {
+    const { default: Reply } = await import('../../src/models/reply.js')
+    const { customerTicket } = await import('../../src/support/customer_ticket.js')
+    const ticket = await ticketFor(TEST_USERS.customer.id)
+    await Reply.create({
+      ticketId: ticket.id,
+      authorType: 'User',
+      authorId: TEST_USERS.customer.id,
+      body: 'Mine',
+      isInternalNote: false,
+      isPinned: false,
+      type: 'reply',
+    } as any)
+    await ticket.load('replies' as any)
+
+    // What the strategy gives each definition when the models boot.
+    const changed: Array<[{ serializeAs?: any }, any]> = []
+    for (const Model of [ticket.constructor, Reply] as any[]) {
+      for (const definitions of [Model.$columnsDefinitions, Model.$computedDefinitions]) {
+        for (const [name, definition] of definitions) {
+          if (definition.serializeAs !== name) continue
+          changed.push([definition, name])
+          definition.serializeAs = name.replace(/[A-Z]/g, (c: string) => `_${c.toLowerCase()}`)
+        }
+      }
+    }
+    try {
+      const payload = customerTicket(ticket)
+      assert.equal(payload.ticket_type, 'question')
+      assert.exists(payload.created_at)
+      assert.isFalse(payload.is_guest)
+      assert.equal(payload.replies[0].author_id, TEST_USERS.customer.id)
+      assert.equal(payload.replies[0].is_internal_note, false)
+      assert.notProperty(payload, 'assigned_to')
+    } finally {
+      for (const [definition, name] of changed) definition.serializeAs = name
+      await running.db.from('escalated_replies').where('ticket_id', ticket.id).delete()
+    }
+  })
 })

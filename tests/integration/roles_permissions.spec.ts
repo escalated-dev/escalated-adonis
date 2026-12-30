@@ -946,6 +946,7 @@ test.group('Roles & permissions', (group) => {
       const agent = assign(TEST_USERS.agent.id)
       assert.deepEqual(await run([raise, agent, move]), [403, 'low', null])
       assert.deepEqual(await run([raise, move, assign(TEST_USERS.customer.id)]), [403, 'low', null])
+      assert.deepEqual(await run([raise, assign(0)]), [403, 'low', null])
       assert.deepEqual(await run([raise, move, agent]), [302, 'high', TEST_USERS.agent.id])
     } finally {
       config.visibility = visibility

@@ -171,6 +171,11 @@ export default class TwoFactorService {
     return { valid: true, remaining }
   }
 
+  /** Whether there is an application key to encrypt secrets with. */
+  canEncrypt(): boolean {
+    return this.appKey() !== null
+  }
+
   /**
    * Encrypt a secret for storage at rest (AES-256-GCM). The key is derived from
    * the host app key so secrets are unreadable without it. Throws when the

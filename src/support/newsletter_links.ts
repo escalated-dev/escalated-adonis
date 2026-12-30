@@ -40,7 +40,9 @@ export function occursIn(html: string, target: string): boolean {
   }
   // In text, a URL ends at white space, or before punctuation and brackets,
   // which can also be part of it.
-  for (const [written] of html.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+  // An escaped `<url>` is a Markdown autolink.
+  const prose = html.replace(/&(?:lt|gt|quot|#0?39);/g, ' ')
+  for (const [written] of prose.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
     const text = plain(written)
     if (text.startsWith(wanted) && /^[)\]}.,;:!?*_`]*$/.test(text.slice(wanted.length))) return true
     if (text.split(/[()[\]{}`]/)[0].replace(/[.,;:!?]+$/, '') === wanted) return true

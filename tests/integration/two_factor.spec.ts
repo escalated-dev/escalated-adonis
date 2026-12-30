@@ -802,4 +802,29 @@ test.group('Two-factor authentication', (group) => {
     const nobody = await ace.exec('escalated:two-factor:reset', ['999999'])
     assert.equal(nobody.exitCode, 1)
   })
+
+  test('setup without an application key says so and keeps a pending setup', async ({ assert }) => {
+    enforce()
+    const { default: app } = await import('@adonisjs/core/services/app')
+    const { APP_KEY: key, ESCALATED_APP_KEY: other } = process.env
+    const configured = app.config.get('app.appKey', undefined)
+    const client = as(TEST_USERS.admin)
+    const setup = () => client.visit('POST', `${ENROL}/setup`, { data: {}, referer: ENROL })
+    await setup()
+    const pending = () => running.db.from('escalated_two_factor').select('id')
+    const before = await pending()
+    assert.lengthOf(before, 1)
+    try {
+      delete process.env.APP_KEY
+      delete process.env.ESCALATED_APP_KEY
+      app.config.set('app.appKey', undefined)
+      const visit = await setup()
+      assert.equal(visit.status, 302, JSON.stringify(visit.body))
+    } finally {
+      if (key !== undefined) process.env.APP_KEY = key
+      if (other !== undefined) process.env.ESCALATED_APP_KEY = other
+      app.config.set('app.appKey', configured)
+    }
+    assert.deepEqual(await pending(), before)
+  })
 })

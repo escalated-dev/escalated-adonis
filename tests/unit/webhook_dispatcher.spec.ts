@@ -275,6 +275,28 @@ describe('deliverWebhook — real HTTP round-trip', () => {
     assert.equal(last.body, '{"é":1}')
   })
 
+  it('reads no more of a response than it keeps, and none when not asked to', async () => {
+    // Answers without end.
+    const endless = createServer((_req, res) => {
+      res.writeHead(200)
+      const timer = setInterval(() => res.write('x'.repeat(4096)), 5)
+      res.on('close', () => clearInterval(timer))
+    })
+    await new Promise<void>((resolve) => endless.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(endless.address() as AddressInfo).port}/`
+    try {
+      for (const addresses of [undefined, ['127.0.0.1']]) {
+        const kept = await deliverWebhook(url, '{}', {}, 3000, addresses)
+        assert.deepEqual([kept.status, kept.body.length], [200, 8000])
+        const none = await deliverWebhook(url, '{}', {}, 3000, addresses, false)
+        assert.deepEqual(none, { status: 200, body: '' })
+      }
+    } finally {
+      endless.closeAllConnections()
+      await new Promise<void>((resolve) => endless.close(() => resolve()))
+    }
+  })
+
   it('reads the protocol as the URL parser does', async () => {
     // Nothing speaks TLS there, so the request fails after it was sent as HTTPS.
     const { port } = server.address() as AddressInfo

@@ -193,4 +193,59 @@ test.group('Newsletters', (group) => {
       assert.equal(newsletter.status, change.status)
     }
   })
+
+  test('a newsletter is only sending once it has its deliveries', async ({ assert }) => {
+    const { default: Newsletter } = await import('../../src/models/newsletter/newsletter.js')
+    const { default: Contact } = await import('../../src/models/contact.js')
+    const { default: Member } =
+      await import('../../src/models/newsletter/newsletter_list_member.js')
+    const { default: NewsletterPlanner } =
+      await import('../../src/services/newsletter/newsletter_planner.js')
+    const { DateTime } = await import('luxon')
+    const contact = await Contact.create({ email: 'planned@example.test', name: 'P' } as any)
+    const scheduledAt = DateTime.now().minus({ minutes: 1 })
+    const due = await createNewsletter({ status: 'scheduled', scheduledAt })
+    const draft = await createNewsletter()
+    for (const { targetListId } of [due, draft]) {
+      await Member.create({ listId: targetListId, contactId: contact.id } as any)
+    }
+    const send = () =>
+      new InertiaClient(running.baseUrl, { user: TEST_USERS.admin }).visit(
+        'PUT',
+        `${NEWSLETTERS}/${draft.id}`,
+        {
+          data: {
+            subject: 'Now',
+            from_email: 'news@example.test',
+            target_list_id: draft.targetListId,
+            body_markdown: 'Text',
+            status: 'sending',
+          },
+        }
+      )
+    const statuses = async () => {
+      await due.refresh()
+      await draft.refresh()
+      return [due.status, draft.status]
+    }
+
+    await running.db.rawQuery(
+      "CREATE TRIGGER refuse_delivery BEFORE INSERT ON escalated_newsletter_deliveries BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
+    try {
+      await assert.rejects(
+        async () =>
+          void (await new NewsletterPlanner().planDue(await Newsletter.findOrFail(due.id)))
+      )
+      await send()
+      assert.deepEqual(await statuses(), ['scheduled', 'draft'])
+    } finally {
+      await running.db.rawQuery('DROP TRIGGER refuse_delivery')
+    }
+
+    assert.isTrue(await new NewsletterPlanner().planDue(await Newsletter.findOrFail(due.id)))
+    await send()
+    assert.deepEqual(await statuses(), ['sending', 'sending'])
+    assert.deepEqual([due.summaryTotal, draft.summaryTotal], [1, 1])
+  })
 })

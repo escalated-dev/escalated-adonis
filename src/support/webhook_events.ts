@@ -211,9 +211,12 @@ export async function deliverWebhook(
   body: string,
   headers: Record<string, string>,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
-  addresses?: string[]
+  addresses?: string[],
+  readBody = true
 ): Promise<DeliveryResult> {
-  if (addresses) return postTo(addresses, url, body, headers, timeoutMs)
+  // Enough for the characters that are kept; a character takes up to four bytes.
+  const maxBytes = readBody ? MAX_RESPONSE_BODY * 4 : 0
+  if (addresses) return postTo(addresses, url, body, headers, timeoutMs, maxBytes)
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -228,11 +231,25 @@ export async function deliverWebhook(
       redirect: 'manual',
       signal: controller.signal,
     })
-    const text = await response.text()
-    return { status: response.status, body: text }
+    return { status: response.status, body: await readPrefix(response.body, maxBytes) }
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** The first bytes of a response body. The rest is not read: breaking out closes the stream. */
+async function readPrefix(stream: AsyncIterable<any> | null, maxBytes: number): Promise<string> {
+  const chunks: Uint8Array[] = []
+  let length = 0
+  if (stream && maxBytes === 0) await (stream as any).cancel?.()
+  else if (stream) {
+    for await (const chunk of stream) {
+      chunks.push(chunk)
+      length += chunk.length
+      if (length >= maxBytes) break
+    }
+  }
+  return Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8')
 }
 
 /**
@@ -244,7 +261,8 @@ function postTo(
   url: string,
   body: string,
   headers: Record<string, string>,
-  timeoutMs: number
+  timeoutMs: number,
+  maxBytes: number
 ): Promise<DeliveryResult> {
   const entries = addresses.map((address) => ({ address, family: isIP(address) }))
   const lookup: LookupFunction = (_hostname, options, callback) => {
@@ -267,15 +285,13 @@ function postTo(
         signal: AbortSignal.timeout(timeoutMs),
       },
       (response) => {
-        const chunks: Buffer[] = []
-        response.on('data', (chunk: Buffer) => chunks.push(chunk))
-        response.on('error', reject)
-        response.on('end', () =>
-          resolve({
-            status: response.statusCode ?? 0,
-            body: Buffer.concat(chunks).toString('utf8'),
-          })
-        )
+        const status = response.statusCode ?? 0
+        if (maxBytes === 0) {
+          resolve({ status, body: '' })
+          response.destroy()
+          return
+        }
+        readPrefix(response, maxBytes).then((text) => resolve({ status, body: text }), reject)
       }
     )
     outgoing.on('error', reject)

@@ -169,12 +169,14 @@ test('tracking tokens are 40 hex chars', ({ assert }) => {
 test('a target is found in a newsletter only as a whole URL', ({ assert }) => {
   const html =
     '<a href="https://a.test/Guide_(v2)">x</a> <a href="https://a.test/c?items[]=4&amp;b=1">y</a>' +
-    ' [Guide](https://b.test/Guide_(v2)) (see https://b.test/page). https://b.test.evil.test/'
+    ' [Guide](https://b.test/Guide_(v2)) (see https://b.test/page). https://b.test.evil.test/' +
+    ' &lt;https://b.test/auto&gt;'
   for (const url of [
     'https://a.test/Guide_(v2)',
     'https://a.test/c?items[]=4&b=1',
     'https://b.test/Guide_(v2)',
     'https://b.test/page',
+    'https://b.test/auto',
   ]) {
     assert.isTrue(occursIn(html, url), url)
   }

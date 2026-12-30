@@ -223,6 +223,14 @@ export default class AdminImportController {
       return ctx.response.redirect().back()
     }
 
+    try {
+      // Encrypted again as the job is saved; this finds a missing application key.
+      encryptJson(credentials)
+    } catch (error: any) {
+      ctx.session.flash('error', error.message)
+      return ctx.response.redirect().back()
+    }
+
     const job = await ImportJob.create({
       userId: (ctx as any).auth?.user?.id ?? null,
       platform,

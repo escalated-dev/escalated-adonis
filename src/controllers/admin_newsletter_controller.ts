@@ -75,7 +75,7 @@ export default class AdminNewsletterController {
       }
 
       const newsletter = await Newsletter.create({
-        ...data,
+        ...this.beforePlanning(data),
         createdBy: userIdFromAuth(ctx.auth.user) as number | null,
       })
 
@@ -237,7 +237,7 @@ export default class AdminNewsletterController {
           abort422('This newsletter has changed. Reload it and try again.')
         }
         newsletter.useTransaction(trx)
-        newsletter.merge(data)
+        newsletter.merge(this.beforePlanning(data))
         await newsletter.save()
       })
 
@@ -266,6 +266,11 @@ export default class AdminNewsletterController {
     } catch (error) {
       return this.handleValidation(ctx, error)
     }
+  }
+
+  /** A draft until the planner starts it, so nobody sees it as sending without deliveries. */
+  private beforePlanning<T extends { status: string }>(data: T): T {
+    return data.status === 'sending' ? { ...data, status: 'draft' } : data
   }
 
   private requireEditable(newsletter: Newsletter): void {

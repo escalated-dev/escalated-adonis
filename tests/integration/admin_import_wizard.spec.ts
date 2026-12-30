@@ -205,6 +205,11 @@ test.group('Admin import wizard', (group) => {
       const visit = await connect()
       assert.equal(visit.status, 422)
       assert.match(visit.body.error, /application key/)
+      const posted = await client.visit('POST', BASE, {
+        data: { platform: 'fakedesk', credentials: CREDENTIALS },
+        referer: BASE,
+      })
+      assert.equal(posted.status, 302, JSON.stringify(posted.body))
     } finally {
       if (key !== undefined) process.env.APP_KEY = key
       if (other !== undefined) process.env.ESCALATED_APP_KEY = other

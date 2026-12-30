@@ -2,7 +2,7 @@ import type Macro from '../models/macro.js'
 import CustomStatus from '../models/custom_status.js'
 import type Ticket from '../models/ticket.js'
 import TicketService from './ticket_service.js'
-import AssignmentService from './assignment_service.js'
+import AssignmentService, { isNobody } from './assignment_service.js'
 import { rolesPermissionsEnabled } from '../support/access_features.js'
 import { userPermissions } from '../support/permissions.js'
 import { macroActionPermissions } from '../support/route_permissions.js'
@@ -85,7 +85,7 @@ export default class MacroService {
         })
       }
       if (type === 'department') departmentId = Number(value)
-      if (type === 'assign' && value) {
+      if (type === 'assign' && !isNobody(value)) {
         if (!(await agentCanTakeTicket(value as string | number, ticket, departmentId))) {
           throw Object.assign(new Error('That user cannot be assigned this ticket.'), {
             status: 403,

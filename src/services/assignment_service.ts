@@ -7,13 +7,17 @@ import Department from '../models/department.js'
 import { ESCALATED_EVENTS } from '../events/index.js'
 import type { UserId } from '../helpers/user_id_column.js'
 
+/** Whether an assignment names nobody, which unassigns the ticket. */
+export function isNobody(agentId: unknown): boolean {
+  return agentId === null || agentId === undefined || agentId === ''
+}
+
 export default class AssignmentService {
   /**
    * Assign a ticket to an agent or admin who can see it. No agent unassigns it.
    */
   async assign(ticket: Ticket, agentId: UserId, causer?: any): Promise<Ticket> {
-    if (agentId === null || agentId === undefined || agentId === '')
-      return this.unassign(ticket, causer)
+    if (isNobody(agentId)) return this.unassign(ticket, causer)
     await assertTicketAccess(ticket)
     if (!(await agentCanTakeTicket(agentId, ticket)))
       throw Object.assign(new Error('That user cannot be assigned this ticket.'), { status: 403 })
