@@ -6,6 +6,10 @@
 
 - The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
 
+### Changed
+
+- Require `postal-mime` 4.3.1. Inbound mail names no sender when mail programs would disagree on the address.
+
 ## [0.7.18] - 2026-12-20
 
 ### Fixed
