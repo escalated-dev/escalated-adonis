@@ -11,6 +11,7 @@ import {
   ssoConfig,
   ssoJwtCallbackUrl,
   ssoRoutePrefix,
+  ssoUrl,
   type SsoIdentity,
 } from '../support/sso.js'
 
@@ -94,7 +95,7 @@ export default class SsoController {
     ctx.response.header('Cache-Control', 'no-store')
     return ctx.response
       .redirect()
-      .toPath(`/${ssoRoutePrefix()}/sso/complete?token=${encodeURIComponent(token)}`)
+      .toPath(`${ssoUrl('complete')}?token=${encodeURIComponent(token)}`)
   }
 
   /** The second half of a SAML sign-in, in the browser that started it. */

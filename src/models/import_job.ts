@@ -15,21 +15,29 @@ import EscalatedBaseModel from './base_model.js'
 import type { HasMany } from '@adonisjs/lucid/types/relations'
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, createHash } from 'node:crypto'
 import ImportSourceMap from './import_source_map.js'
+import { appKey } from '../support/app_key.js'
 
 // --------------------------------------------------------------------------
-// Encryption helpers (AES-256-GCM, key derived from APP_KEY)
+// Encryption helpers (AES-256-GCM, key derived from the application key)
 // --------------------------------------------------------------------------
 
-function getEncryptionKey(): Buffer {
-  const appKey = process.env.APP_KEY ?? 'escalated-fallback-key-not-secure'
-  return createHash('sha256').update(appKey).digest()
+/** Used up to 0.7.20 without an application key, or with an empty one. Only still read. */
+const RETIRED_KEYS = ['escalated-fallback-key-not-secure', '']
+
+function deriveKey(secret: string): Buffer {
+  return createHash('sha256').update(secret).digest()
 }
 
 export function encryptJson(value: any): string | null {
   if (value === null || value === undefined) return null
-  const key = getEncryptionKey()
+  const secret = appKey()
+  if (secret === null) {
+    throw new Error(
+      'Escalated: imports need an application key to encrypt credentials. Set APP_KEY (or ESCALATED_APP_KEY).'
+    )
+  }
   const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const cipher = createCipheriv('aes-256-gcm', deriveKey(secret), iv)
   const plaintext = JSON.stringify(value)
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
   const authTag = cipher.getAuthTag()
@@ -39,8 +47,16 @@ export function encryptJson(value: any): string | null {
 
 export function decryptJson(value: string | null): any {
   if (!value) return null
+  const secret = appKey()
+  for (const key of secret === null ? RETIRED_KEYS : [secret, ...RETIRED_KEYS]) {
+    const decrypted = decryptWith(deriveKey(key), value)
+    if (decrypted !== null) return decrypted
+  }
+  return null
+}
+
+function decryptWith(key: Buffer, value: string): any {
   try {
-    const key = getEncryptionKey()
     const payload = Buffer.from(value, 'base64')
     const iv = payload.subarray(0, 12)
     const authTag = payload.subarray(12, 28)

@@ -1,4 +1,5 @@
 import type Macro from '../models/macro.js'
+import CustomStatus from '../models/custom_status.js'
 import type Ticket from '../models/ticket.js'
 import TicketService from './ticket_service.js'
 import AssignmentService from './assignment_service.js'
@@ -67,19 +68,25 @@ export default class MacroService {
     if (granted === undefined) {
       granted = rolesPermissionsEnabled() ? await userPermissions(causer?.id) : null
     }
-    const movesDepartment = macro.actions.some((action) => action.type === 'department')
+    // Where the actions before an assignment leave the ticket.
+    let departmentId: number | undefined
     for (const { type, value } of macro.actions) {
-      const missing = granted
-        ? macroActionPermissions(type, value).find((slug) => !granted.includes(slug))
-        : undefined
+      let missing: string | undefined
+      if (granted) {
+        // A custom status needs what the built-in status it stands for needs.
+        const target = type === 'status' ? await CustomStatus.resolveTarget(value) : null
+        missing = macroActionPermissions(type, target ? target.status : value).find(
+          (slug) => !granted.includes(slug)
+        )
+      }
       if (missing) {
         throw Object.assign(new Error(`You do not have the required permission: ${missing}`), {
           status: 403,
         })
       }
-      // After a move the assignee may see the ticket; assign() checks it then.
-      if (type === 'assign' && value && !movesDepartment) {
-        if (!(await agentCanTakeTicket(value as string | number, ticket))) {
+      if (type === 'department') departmentId = Number(value)
+      if (type === 'assign' && value) {
+        if (!(await agentCanTakeTicket(value as string | number, ticket, departmentId))) {
           throw Object.assign(new Error('That user cannot be assigned this ticket.'), {
             status: 403,
           })

@@ -170,12 +170,15 @@ describe('TwoFactorService — secret encryption at rest', () => {
   })
 
   it('still reads a secret stored before a key was needed', () => {
-    const key = createHash('sha256').update('escalated-two-factor-fallback-key').digest()
-    const iv = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', key, iv)
-    const data = Buffer.concat([cipher.update('ABCDEFGH', 'utf8'), cipher.final()])
-    const stored = [iv, cipher.getAuthTag(), data].map((part) => part.toString('base64')).join(':')
-    assert.equal(service.decryptSecret(stored), 'ABCDEFGH')
+    // The built-in key, and an application key that was set but empty.
+    for (const old of ['escalated-two-factor-fallback-key', '']) {
+      const key = createHash('sha256').update(old).digest()
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', key, iv)
+      const data = Buffer.concat([cipher.update('ABCDEFGH', 'utf8'), cipher.final()])
+      const parts = [iv, cipher.getAuthTag(), data].map((part) => part.toString('base64'))
+      assert.equal(service.decryptSecret(parts.join(':')), 'ABCDEFGH')
+    }
   })
 
   it('round-trips an encrypted secret', () => {

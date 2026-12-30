@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import { randomBytes } from 'node:crypto'
 import NewsletterRenderer from '../../src/services/newsletter/newsletter_renderer.js'
+import { occursIn } from '../../src/support/newsletter_links.js'
 import {
   assertEmail,
   assertOneOf,
@@ -163,4 +164,26 @@ test.group('ESP webhook token parsing', () => {
 test('tracking tokens are 40 hex chars', ({ assert }) => {
   const token = randomBytes(20).toString('hex')
   assert.equal(token.length, 40)
+})
+
+test('a target is found in a newsletter only as a whole URL', ({ assert }) => {
+  const html =
+    '<a href="https://a.test/Guide_(v2)">x</a> <a href="https://a.test/c?items[]=4&amp;b=1">y</a>' +
+    ' [Guide](https://b.test/Guide_(v2)) (see https://b.test/page). https://b.test.evil.test/'
+  for (const url of [
+    'https://a.test/Guide_(v2)',
+    'https://a.test/c?items[]=4&b=1',
+    'https://b.test/Guide_(v2)',
+    'https://b.test/page',
+  ]) {
+    assert.isTrue(occursIn(html, url), url)
+  }
+  for (const url of [
+    'https://b.test',
+    'https://b.test/pa',
+    'https://a.test/c',
+    'https://c.test/',
+  ]) {
+    assert.isFalse(occursIn(html, url), url)
+  }
 })

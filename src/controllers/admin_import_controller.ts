@@ -80,14 +80,11 @@ export default class AdminImportController {
     let success: boolean
     try {
       success = Boolean(await adapter.testConnection(credentials))
+      if (success) ctx.session.put(this.sessionKey(adapter), encryptJson(credentials) as string)
     } catch (error: any) {
       return ctx.response
         .status(422)
         .json({ success: false, error: error?.message ?? String(error) })
-    }
-
-    if (success) {
-      ctx.session.put(this.sessionKey(adapter), encryptJson(credentials) as string)
     }
 
     return ctx.response.json({ success })

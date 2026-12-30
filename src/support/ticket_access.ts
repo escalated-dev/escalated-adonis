@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { ModelQueryBuilder } from '@adonisjs/lucid/orm'
 import { DatabaseQueryBuilder } from '@adonisjs/lucid/database'
-import { getConfig } from '../helpers/config.js'
+import { escalatedDb, getConfig } from '../helpers/config.js'
 import { passesStaffGate } from './staff_gates.js'
 import { findHostUser } from './user_model.js'
 
@@ -259,11 +259,13 @@ export async function agentCanAccessTicket(
 
 /**
  * Whether a ticket or chat may be given to the user: agents and admins who can
- * see the ticket, the people the assignee pickers offer.
+ * see the ticket, the people the assignee pickers offer. For a ticket about to
+ * move, pass the department it moves to.
  */
 export async function agentCanTakeTicket(
   userId: string | number,
-  ticket: { id: number }
+  ticket: { id: number },
+  departmentId?: number
 ): Promise<boolean> {
   let user: any
   try {
@@ -275,7 +277,32 @@ export async function agentCanTakeTicket(
   if (!(await passesStaffGate('isAgent', user)) && !(await passesStaffGate('isAdmin', user))) {
     return false
   }
-  return agentCanAccessTicket(userId, ticket)
+  if (departmentId === undefined) return agentCanAccessTicket(userId, ticket)
+  if (!restrictedTicketAccess() || (await passesStaffGate('isAdmin', user))) return true
+
+  // The checks of ticketPredicate(), with the new department.
+  return withoutTicketAccess(async () => {
+    if (getConfig().visibility === 'department') {
+      const db = await escalatedDb()
+      const member = await db
+        .from('escalated_department_agent')
+        .where({ department_id: departmentId, agent_id: userId })
+        .first()
+      if (!member) return false
+    }
+    if (!getConfig().accounts?.scopeAgents) return true
+    const account = await resolveTicketAccount({
+      kind: 'agent',
+      type: user.constructor.name,
+      id: user.id,
+      model: user,
+    })
+    if (!account) return false
+    const { default: Ticket } = await import('../models/ticket.js')
+    const query = Ticket.query().where('id', ticket.id)
+    whereAccount(query, account)
+    return !!(await query.first())
+  })
 }
 
 export function accountCondition(query: any, value: unknown, operator = 'equals'): void {

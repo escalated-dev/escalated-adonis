@@ -88,6 +88,15 @@ test.group('Purge: logged inbound emails', (group) => {
       assert.equal(row.status, 'processed')
       assert.notMatch(JSON.stringify(row.serialize()), /maria|main street|my address/i)
     }
+    // The same mail delivered again is recognised, not processed.
+    const { default: InboundEmailService } =
+      await import('../../src/services/inbound_email_service.js')
+    const [seen, claimed] = await (new InboundEmailService() as any).logInboundEmail(
+      { messageId: second.messageId, fromEmail: 'maria@example.test', toEmail: '', subject: '' },
+      'imap'
+    )
+    assert.equal(seen.id, second.id)
+    assert.isFalse(claimed)
     await other.refresh()
     assert.equal(other.bodyText, 'Main Street 1')
   })

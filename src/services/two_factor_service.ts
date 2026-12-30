@@ -9,10 +9,10 @@ import app from '@adonisjs/core/services/app'
 import { HOTP, Secret, TOTP } from 'otpauth'
 
 /**
- * Releases up to 0.7.20 encrypted secrets with this key when the application
- * had none. Only still read, so nobody loses their enrolment.
+ * Releases up to 0.7.20 encrypted secrets with these when the application had
+ * no key, or an empty one. Only still read, so nobody loses their enrolment.
  */
-const RETIRED_KEY = 'escalated-two-factor-fallback-key'
+const RETIRED_KEYS = ['escalated-two-factor-fallback-key', '']
 
 /**
  * Result of attempting to consume a recovery code.
@@ -196,10 +196,11 @@ export default class TwoFactorService {
    */
   decryptSecret(payload: string): string | null {
     const appKey = this.appKey()
-    return (
-      (appKey === null ? null : this.decryptWith(appKey, payload)) ??
-      this.decryptWith(RETIRED_KEY, payload)
-    )
+    for (const key of appKey === null ? RETIRED_KEYS : [appKey, ...RETIRED_KEYS]) {
+      const secret = this.decryptWith(key, payload)
+      if (secret !== null) return secret
+    }
+    return null
   }
 
   private decryptWith(appKey: string, payload: string): string | null {

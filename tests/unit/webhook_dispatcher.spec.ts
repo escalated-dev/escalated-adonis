@@ -275,6 +275,15 @@ describe('deliverWebhook — real HTTP round-trip', () => {
     assert.equal(last.body, '{"é":1}')
   })
 
+  it('reads the protocol as the URL parser does', async () => {
+    // Nothing speaks TLS there, so the request fails after it was sent as HTTPS.
+    const { port } = server.address() as AddressInfo
+    await assert.rejects(
+      deliverWebhook(` https://hooks.example.invalid:${port}/`, '{}', {}, 5000, ['127.0.0.1']),
+      (error: any) => error.code !== 'ERR_INVALID_PROTOCOL'
+    )
+  })
+
   it('returns a non-2xx status without throwing', async () => {
     nextStatus = 500
     nextBody = 'boom'

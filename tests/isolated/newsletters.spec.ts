@@ -165,4 +165,32 @@ test.group('Newsletters', (group) => {
     Object.assign(preview, { newsletter, contact, trackingToken: 'preview' })
     assert.notInclude(renderer.render(preview), '/escalated/n/c/')
   })
+
+  test('a due newsletter is planned once', async ({ assert }) => {
+    const { default: Newsletter } = await import('../../src/models/newsletter/newsletter.js')
+    const { default: NewsletterPlanner } =
+      await import('../../src/services/newsletter/newsletter_planner.js')
+    const { DateTime } = await import('luxon')
+    const scheduledAt = DateTime.now().minus({ minutes: 1 })
+    const { id } = await createNewsletter({ status: 'scheduled', scheduledAt })
+    const planner = new NewsletterPlanner()
+
+    // Two servers that both loaded it as due.
+    const [first, second] = [await Newsletter.findOrFail(id), await Newsletter.findOrFail(id)]
+    assert.isTrue(await planner.planDue(first))
+    assert.isFalse(await planner.planDue(second))
+
+    // Put back to draft, or to a later time, after it was loaded.
+    for (const change of [
+      { status: 'draft' },
+      { status: 'scheduled', scheduledAt: DateTime.now().plus({ days: 1 }) },
+    ]) {
+      const newsletter = await createNewsletter({ status: 'scheduled', scheduledAt })
+      const loaded = await Newsletter.findOrFail(newsletter.id)
+      await newsletter.merge(change as any).save()
+      assert.isFalse(await planner.planDue(loaded))
+      await newsletter.refresh()
+      assert.equal(newsletter.status, change.status)
+    }
+  })
 })

@@ -55,7 +55,7 @@ export default class DispatchNewslettersCommand extends BaseCommand {
       const planner = new NewsletterPlanner()
       for (const newsletter of due) {
         this.logger.info(`Planning newsletter #${newsletter.id}`)
-        await planner.plan(newsletter)
+        await planner.planDue(newsletter)
       }
 
       this.logger.info('Dispatching batch…')

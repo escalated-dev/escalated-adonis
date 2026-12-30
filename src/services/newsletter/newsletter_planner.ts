@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { DateTime } from 'luxon'
 import Contact from '../../models/contact.js'
-import type Newsletter from '../../models/newsletter/newsletter.js'
+import Newsletter from '../../models/newsletter/newsletter.js'
+import { affectedRows } from '../../support/two_factor.js'
 import NewsletterDelivery from '../../models/newsletter/newsletter_delivery.js'
 import BounceSuppressionStore from './bounce_suppression_store.js'
 import ContactSegmentResolver from './contact_segment_resolver.js'
@@ -11,6 +12,23 @@ export default class NewsletterPlanner {
     private readonly segments = new ContactSegmentResolver(),
     private readonly bounces = new BounceSuppressionStore()
   ) {}
+
+  /**
+   * Plans a scheduled newsletter that is due. False when it no longer is:
+   * another server took it, or it was edited since it was loaded.
+   */
+  async planDue(newsletter: Newsletter): Promise<boolean> {
+    const claimed = await Newsletter.query()
+      .where('id', newsletter.id)
+      .where('status', 'scheduled')
+      .where('scheduled_at', '<=', DateTime.now().toSQL()!)
+      .update({ status: 'sending' })
+    if (affectedRows(claimed) === 0) return false
+
+    await newsletter.refresh()
+    await this.plan(newsletter)
+    return true
+  }
 
   async plan(newsletter: Newsletter): Promise<void> {
     newsletter.status = 'sending'

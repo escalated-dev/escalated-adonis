@@ -253,10 +253,11 @@ function postTo(
   }
 
   return new Promise((resolve, reject) => {
-    const send = url.toLowerCase().startsWith('https:') ? httpsRequest : httpRequest
+    const target = new URL(url)
+    const send = target.protocol === 'https:' ? httpsRequest : httpRequest
     // Node's client never follows a redirect.
     const outgoing = send(
-      url,
+      target,
       {
         method: 'POST',
         headers: { 'Accept': '*/*', 'User-Agent': 'node', ...headers },

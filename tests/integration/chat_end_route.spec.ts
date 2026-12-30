@@ -162,4 +162,32 @@ test.group('Chat end route', (group) => {
     assert.equal(session.agentId, TEST_USERS.agent.id)
     assert.equal(ticket.assignedTo, TEST_USERS.agent.id)
   })
+
+  test('a chat whose ticket cannot be saved stays waiting', async ({ assert }) => {
+    const { default: ChatSession } = await import('../../src/models/chat_session.js')
+    const sessionId = await acceptedChat()
+    const session = await ChatSession.findOrFail(sessionId)
+    await session.merge({ status: 'waiting', agentId: null }).save()
+    await running.db
+      .from('escalated_tickets')
+      .where('id', session.ticketId)
+      .update({ assigned_to: null, status: 'open' })
+    const accept = () => post(`/support/agent/chats/${sessionId}/accept`, {}, TEST_USERS.agent)
+
+    await running.db.rawQuery(
+      `CREATE TRIGGER refuse_ticket BEFORE UPDATE ON escalated_tickets WHEN NEW.id = ${session.ticketId} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+    )
+    try {
+      const refused = await accept()
+      assert.equal(refused.status, 500)
+    } finally {
+      await running.db.rawQuery('DROP TRIGGER refuse_ticket')
+    }
+    await session.refresh()
+    assert.equal(session.status, 'waiting')
+    assert.isNull(session.agentId)
+
+    const accepted = await accept()
+    assert.equal(accepted.status, 200, accepted.text)
+  })
 })

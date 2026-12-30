@@ -12,17 +12,7 @@
 */
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import app from '@adonisjs/core/services/app'
-
-/** The host app key: APP_KEY, ESCALATED_APP_KEY, or `appKey` in config/app.ts. Null without one. */
-function appKey(): string | null {
-  const configured = app?.config?.get<any>('app.appKey', null)
-  const key =
-    process.env.APP_KEY ||
-    process.env.ESCALATED_APP_KEY ||
-    (typeof configured?.release === 'function' ? configured.release() : configured)
-  return typeof key === 'string' && key !== '' ? key : null
-}
+import { appKey } from './app_key.js'
 
 /** The signature for a tracked link, or null when the application has no key. */
 export function clickSignature(token: string, target: string): string | null {
@@ -45,10 +35,15 @@ export function hasClickSignature(token: string, target: string, signature: stri
 export function occursIn(html: string, target: string): boolean {
   const plain = (url: string) => url.replace(/&amp;/g, '&')
   const wanted = plain(target)
-  for (const [found] of html.matchAll(/https?:\/\/[^\s<>"'()[\]{}`]+/gi)) {
-    const url = plain(found)
-    // Text such as "See https://example.com/a." ends with punctuation.
-    if (url === wanted || url.replace(/[.,;:!?]+$/, '') === wanted) return true
+  for (const [, , href] of html.matchAll(/\bhref=(["'])(.*?)\1/gi)) {
+    if (plain(href) === wanted) return true
+  }
+  // In text, a URL ends at white space, or before punctuation and brackets,
+  // which can also be part of it.
+  for (const [written] of html.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+    const text = plain(written)
+    if (text.startsWith(wanted) && /^[)\]}.,;:!?*_`]*$/.test(text.slice(wanted.length))) return true
+    if (text.split(/[()[\]{}`]/)[0].replace(/[.,;:!?]+$/, '') === wanted) return true
   }
   return false
 }

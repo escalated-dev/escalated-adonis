@@ -207,6 +207,11 @@ test.group('Single sign-on', (group) => {
     return signed === 'none' ? xml : sign(xml, signed, key)
   }
 
+  /** Follows an absolute redirect to this application. */
+  function follow(client: InertiaClient, location: string | null | undefined) {
+    return client.visit('GET', String(location).replace(running.baseUrl, ''))
+  }
+
   function postAcs(client: InertiaClient, xml: string) {
     return client.visit('POST', `${SSO}/saml/acs`, { form: { SAMLResponse: b64(xml) } })
   }
@@ -509,7 +514,7 @@ test.group('Single sign-on', (group) => {
     assert.match(acs.location ?? '', /^\/support\/sso\/complete\?token=/)
     assert.equal(await signedInAs(poster), 401)
 
-    const signedIn = await client.visit('GET', acs.location!)
+    const signedIn = await follow(client, acs.location!)
     assert.equal(signedIn.status, 302, JSON.stringify(signedIn.body))
     assert.equal(signedIn.location, `${PREFIX}/agent/tickets`)
     assert.equal(await signedInAs(client), 200)
@@ -527,7 +532,7 @@ test.group('Single sign-on', (group) => {
     const other = guest()
     await startSaml(other)
     for (const browser of [guest(), other]) {
-      assert.equal(await statusOf(browser.visit('GET', acs.location!)), 403)
+      assert.equal(await statusOf(follow(browser, acs.location!)), 403)
       assert.equal(await signedInAs(browser), 401)
     }
 
@@ -535,8 +540,17 @@ test.group('Single sign-on', (group) => {
       assert.equal(await statusOf(starter.visit('GET', `${SSO}/complete?${token}`)), 403, token)
     }
 
-    assert.equal(await statusOf(starter.visit('GET', acs.location!)), 302)
-    assert.equal(await statusOf(starter.visit('GET', acs.location!)), 403)
+    assert.equal(await statusOf(follow(starter, acs.location!)), 302)
+    assert.equal(await statusOf(follow(starter, acs.location!)), 403)
+  })
+
+  test('SAML: the sign-in finishes under the public base URL', async ({ assert }) => {
+    await samlProvider()
+    const { requestId } = await startSaml(guest())
+    const base = 'https://example.test/help'
+    configure({ sso: true }, { baseUrl: base, acsUrl: acsUrl(), spEntityId: metadataUrl() })
+    const acs = await postAcs(guest(), samlResponse(requestId))
+    assert.isTrue(acs.location?.startsWith(`${base}${SSO}/complete?token=`), acs.location!)
   })
 
   test('SAML: the page asked for is opened after the sign-in', async ({ assert }) => {
@@ -549,7 +563,7 @@ test.group('Single sign-on', (group) => {
         RelayState: `${PREFIX}/agent/tickets/TK-1`,
       },
     })
-    const signedIn = await client.visit('GET', acs.location!)
+    const signedIn = await follow(client, acs.location!)
     assert.equal(signedIn.location, `${PREFIX}/agent/tickets/TK-1`)
   })
 

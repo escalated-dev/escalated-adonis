@@ -881,4 +881,75 @@ test.group('Roles & permissions', (group) => {
     await ticket.refresh()
     assert.equal(ticket.priority, 'high')
   })
+
+  test('a macro that sets a custom solved status needs ticket.close', async ({ assert }) => {
+    const { default: CustomStatus } = await import('../../src/models/custom_status.js')
+    await CustomStatus.create({
+      label: 'Refunded',
+      slug: 'refunded_macro',
+      category: 'solved',
+      color: '#8b5cf6',
+      position: 0,
+      isDefault: false,
+      isSystem: false,
+    } as any)
+    enforce()
+    await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'macro.view', 'ticket.edit'])
+    const ticket = await openTicket()
+    const { id } = await macro([{ type: 'status', value: 'refunded_macro' }])
+    const run = () =>
+      as(TEST_USERS.agent).visit('POST', `/support/agent/tickets/${ticket.reference}/macro`, {
+        data: { macro_id: id },
+      })
+
+    const refused = await run()
+    assert.equal(refused.status, 403)
+    await giveRoleWith(TEST_USERS.agent, ['ticket.close'])
+    await run()
+    await ticket.refresh()
+    assert.equal(ticket.status, 'resolved')
+  })
+
+  test('a macro checks its assignee against the department the ticket has by then', async ({
+    assert,
+  }) => {
+    const { getConfig } = await import('../../src/helpers/config.js')
+    const { default: Department } = await import('../../src/models/department.js')
+    const config = getConfig() as any
+    const visibility = config.visibility
+    const [from, to] = await Promise.all(
+      ['from', 'to'].map((name) =>
+        Department.create({ name, slug: `macro-${name}`, isActive: true } as any)
+      )
+    )
+    await running.db
+      .table('escalated_department_agent')
+      .insert({ department_id: to.id, agent_id: TEST_USERS.agent.id })
+    const raise = { type: 'priority', value: 'high' }
+    const move = { type: 'department', value: to.id }
+    const assign = (value: number) => ({ type: 'assign', value })
+
+    try {
+      config.visibility = 'department'
+      const run = async (actions: unknown[]) => {
+        const ticket = await openTicket()
+        await ticket.merge({ departmentId: from.id }).save()
+        const { id } = await macro(actions)
+        const visit = await as(TEST_USERS.admin).visit(
+          'POST',
+          `/support/admin/tickets/${ticket.reference}/macro`,
+          { data: { macro_id: id } }
+        )
+        await ticket.refresh()
+        return [visit.status, ticket.priority, ticket.assignedTo]
+      }
+      const agent = assign(TEST_USERS.agent.id)
+      assert.deepEqual(await run([raise, agent, move]), [403, 'low', null])
+      assert.deepEqual(await run([raise, move, assign(TEST_USERS.customer.id)]), [403, 'low', null])
+      assert.deepEqual(await run([raise, move, agent]), [302, 'high', TEST_USERS.agent.id])
+    } finally {
+      config.visibility = visibility
+      await running.db.from('escalated_department_agent').where('department_id', to.id).delete()
+    }
+  })
 })

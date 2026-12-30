@@ -113,24 +113,28 @@ export default class ChatSessionService {
     const session = await ChatSession.findOrFail(sessionId)
     if (!(await agentCanTakeTicket(agentId, { id: session.ticketId })))
       throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
-    // One statement, so the check and the claim cannot be split by another agent.
-    const claimed = await ChatSession.query()
-      .where('id', session.id)
-      .where('status', 'waiting')
-      .update({ status: 'active', agent_id: agentId })
-    if (affectedRows(claimed) === 0)
-      throw Object.assign(new Error('This chat is no longer waiting.'), { status: 409 })
-    await session.refresh()
-    session.acceptedAt = DateTime.now()
-    session.lastActivityAt = DateTime.now()
-    await session.save()
+    // The chat and its ticket together, so a failed write leaves the chat waiting.
+    const ticket = await ChatSession.transaction(async (trx) => {
+      // One statement, so the check and the claim cannot be split by another agent.
+      const claimed = await ChatSession.query({ client: trx })
+        .where('id', session.id)
+        .where('status', 'waiting')
+        .update({ status: 'active', agent_id: agentId })
+      if (affectedRows(claimed) === 0)
+        throw Object.assign(new Error('This chat is no longer waiting.'), { status: 409 })
+      session.useTransaction(trx)
+      await session.refresh()
+      session.acceptedAt = DateTime.now()
+      session.lastActivityAt = DateTime.now()
+      await session.save()
 
-    // Also assign the ticket
-    const ticket = await Ticket.findOrFail(session.ticketId)
-    ticket.assignedTo = agentId
-    ticket.status = 'in_progress'
-    ticket.ticketStatusId = null
-    await ticket.save()
+      const assigned = await Ticket.findOrFail(session.ticketId, { client: trx })
+      assigned.assignedTo = agentId
+      assigned.status = 'in_progress'
+      assigned.ticketStatusId = null
+      await assigned.save()
+      return assigned
+    })
 
     await emitter.emit(ESCALATED_EVENTS.TICKET_ASSIGNED, {
       ticket,
