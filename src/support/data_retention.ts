@@ -1,9 +1,11 @@
 import { DateTime } from 'luxon'
+import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import EscalatedSetting from '../models/escalated_setting.js'
 import Ticket from '../models/ticket.js'
 import Reply from '../models/reply.js'
 import Attachment from '../models/attachment.js'
 import AuditLog from '../models/audit_log.js'
+import InboundEmail from '../models/inbound_email.js'
 import GuestVerification from '../models/guest_verification.js'
 import AttachmentService from '../services/attachment_service.js'
 
@@ -120,7 +122,7 @@ export type PurgeLogger = { info(message: string): void; success(message: string
 
 /**
  * Remove a ticket for good, with the files of its attachments and of its
- * replies' attachments. Replies, activities and the other per-ticket rows
+ * replies' attachments and the logged emails. Replies, activities and the other per-ticket rows
  * go with it through their foreign keys' ON DELETE CASCADE.
  */
 async function destroyTicket(ticket: Ticket, attachments: AttachmentService) {
@@ -132,8 +134,44 @@ async function destroyTicket(ticket: Ticket, attachments: AttachmentService) {
       query.orWhere((q) => q.where('attachable_type', 'Reply').whereIn('attachable_id', replyIds))
     }
   })
+  // Together, so a ticket that cannot be deleted keeps its correspondence.
+  await Ticket.transaction(async (trx) => {
+    await clearInboundEmails(ticket, replyIds, trx)
+    await ticket.useTransaction(trx).delete()
+  })
+  // A file cannot be brought back, so only once the ticket is gone.
   for (const file of files) await attachments.delete(file)
-  await ticket.delete()
+}
+
+/**
+ * Empty the logged emails of a ticket. The Message-IDs stay as receipts:
+ * without them a redelivered email would open a new ticket.
+ */
+async function clearInboundEmails(
+  ticket: Ticket,
+  replyIds: number[],
+  client: TransactionClientContract
+) {
+  const emails = () =>
+    InboundEmail.query({ client }).where((query) => {
+      query.where('ticket_id', ticket.id)
+      if (replyIds.length > 0) query.orWhereIn('reply_id', replyIds)
+    })
+  await emails().whereNull('message_id').delete()
+  await emails().update({
+    from_email: '',
+    from_name: null,
+    to_email: '',
+    subject: '',
+    body_text: null,
+    body_html: null,
+    raw_headers: null,
+    error_message: null,
+    ticket_id: null,
+    reply_id: null,
+    // A failed or pending record without a ticket would be processed again.
+    status: 'processed',
+  })
 }
 
 /**

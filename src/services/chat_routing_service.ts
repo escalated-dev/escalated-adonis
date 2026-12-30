@@ -1,4 +1,4 @@
-import { agentCanAccessTicket } from '../support/ticket_access.js'
+import { agentCanTakeTicket } from '../support/ticket_access.js'
 import ChatSession from '../models/chat_session.js'
 import ChatRoutingRule from '../models/chat_routing_rule.js'
 import AgentProfile from '../models/agent_profile.js'
@@ -42,7 +42,7 @@ export default class ChatRoutingService {
     let minChats = Infinity
 
     for (const agent of onlineAgents) {
-      if (context.ticketId && !(await agentCanAccessTicket(agent.userId, { id: context.ticketId })))
+      if (context.ticketId && !(await agentCanTakeTicket(agent.userId, { id: context.ticketId })))
         continue
       const activeChats = await ChatSession.query()
         .where('agent_id', agent.userId)

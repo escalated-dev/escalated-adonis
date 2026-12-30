@@ -190,6 +190,50 @@ test.group('Admin import wizard', (group) => {
     assert.deepEqual(visit.body, { success: false, error: 'FakeDesk is unreachable' })
   })
 
+  test('credentials are not stored without an application key, and old ones stay readable', async ({
+    assert,
+  }) => {
+    const { decryptJson } = await import('../../src/models/import_job.js')
+    const { createCipheriv, createHash, randomBytes } = await import('node:crypto')
+    const { APP_KEY: key, ESCALATED_APP_KEY: other } = process.env
+    const { default: app } = await import('@adonisjs/core/services/app')
+    const configured = app.config.get('app.appKey', undefined)
+    try {
+      // Leaves credentials in the session as a release without the check did.
+      process.env.APP_KEY = 'escalated-fallback-key-not-secure'
+      await connect()
+      delete process.env.APP_KEY
+      delete process.env.ESCALATED_APP_KEY
+      app.config.set('app.appKey', undefined)
+      const visit = await connect()
+      assert.equal(visit.status, 422)
+      assert.match(visit.body.error, /application key/)
+      const begun = await client.visit('POST', `${BASE}/fakedesk/start`, {
+        data: { field_mappings: FIELD_MAPPINGS },
+        referer: `${BASE}/fakedesk/mapping`,
+      })
+      assert.equal(begun.status, 302, JSON.stringify(begun.body))
+      assert.equal(begun.location, `${BASE}/fakedesk/mapping`)
+      const posted = await client.visit('POST', BASE, {
+        data: { platform: 'fakedesk', credentials: CREDENTIALS },
+        referer: BASE,
+      })
+      assert.equal(posted.status, 302, JSON.stringify(posted.body))
+    } finally {
+      if (key !== undefined) process.env.APP_KEY = key
+      if (other !== undefined) process.env.ESCALATED_APP_KEY = other
+      app.config.set('app.appKey', configured)
+    }
+
+    for (const old of ['escalated-fallback-key-not-secure', '']) {
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', createHash('sha256').update(old).digest(), iv)
+      const data = Buffer.concat([cipher.update('{"token":"t"}', 'utf8'), cipher.final()])
+      const stored = Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64')
+      assert.deepEqual(decryptJson(stored), { token: 't' })
+    }
+  })
+
   // ---------------------------------------------------------------- Mapping
 
   test('Mapping sends the visitor back to Connect until a connection is tested', async ({

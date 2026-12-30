@@ -152,4 +152,281 @@ test.group('Chat end route', (group) => {
     const { session } = await chatState(sessionId)
     assert.equal(session.status, 'ended')
   })
+
+  test('a chat an agent accepted cannot be accepted by another', async ({ assert }) => {
+    const sessionId = await acceptedChat()
+
+    const late = await post(`/support/agent/chats/${sessionId}/accept`, {}, TEST_USERS.admin)
+    assert.equal(late.status, 409, late.text)
+    const { session, ticket } = await chatState(sessionId)
+    assert.equal(session.agentId, TEST_USERS.agent.id)
+    assert.equal(ticket.assignedTo, TEST_USERS.agent.id)
+  })
+
+  test('a chat whose ticket cannot be saved stays waiting', async ({ assert }) => {
+    const { default: ChatSession } = await import('../../src/models/chat_session.js')
+    const sessionId = await acceptedChat()
+    const session = await ChatSession.findOrFail(sessionId)
+    await session.merge({ status: 'waiting', agentId: null }).save()
+    await running.db
+      .from('escalated_tickets')
+      .where('id', session.ticketId)
+      .update({ assigned_to: null, status: 'open' })
+    const accept = () => post(`/support/agent/chats/${sessionId}/accept`, {}, TEST_USERS.agent)
+
+    await running.db.rawQuery(
+      `CREATE TRIGGER refuse_ticket BEFORE UPDATE ON escalated_tickets WHEN NEW.id = ${session.ticketId} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+    )
+    try {
+      const refused = await accept()
+      assert.equal(refused.status, 500)
+    } finally {
+      await running.db.rawQuery('DROP TRIGGER refuse_ticket')
+    }
+    await session.refresh()
+    assert.equal(session.status, 'waiting')
+    assert.isNull(session.agentId)
+
+    const accepted = await accept()
+    assert.equal(accepted.status, 200, accepted.text)
+  })
+
+  test('a transfer whose ticket cannot be saved leaves the chat with its agent', async ({
+    assert,
+  }) => {
+    const { default: ChatSessionService } =
+      await import('../../src/services/chat_session_service.js')
+    const { default: Department } = await import('../../src/models/department.js')
+    const sessionId = await acceptedChat()
+    const { ticket } = await chatState(sessionId)
+    const department = await Department.create({
+      name: 'Transfers',
+      slug: `transfers-${sessionId}`,
+    } as any)
+    const transfer = () =>
+      new ChatSessionService().transfer(sessionId, null, undefined, {
+        departmentId: department.id,
+      })
+
+    await running.db.rawQuery(
+      `CREATE TRIGGER refuse_ticket BEFORE UPDATE ON escalated_tickets WHEN NEW.id = ${ticket.id} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+    )
+    try {
+      await assert.rejects(async () => void (await transfer()))
+    } finally {
+      await running.db.rawQuery('DROP TRIGGER refuse_ticket')
+    }
+    const before = await chatState(sessionId)
+    assert.equal(before.session.status, 'active')
+    assert.equal(before.session.agentId, TEST_USERS.agent.id)
+
+    await transfer()
+    const after = await chatState(sessionId)
+    assert.equal(after.session.departmentId, department.id)
+    assert.equal(after.ticket.departmentId, department.id)
+    assert.equal(after.session.agentId, after.ticket.assignedTo)
+  })
+
+  test('a transfer to an agent and a department needs an agent of that department', async ({
+    assert,
+  }) => {
+    const { default: Department } = await import('../../src/models/department.js')
+    const sessionId = await acceptedChat()
+    const { ticket } = await chatState(sessionId)
+    const departments: number[] = []
+    for (const name of ['from', 'to']) {
+      const slug = `transfer-${name}-${sessionId}`
+      const { id } = await Department.create({ name: slug, slug } as any)
+      departments.push(id)
+    }
+    const [from, to] = departments
+    const members = () => running.db.from('escalated_department_agent')
+    const agentIn = async (id: number) => {
+      await members().whereIn('department_id', departments).delete()
+      await running.db
+        .table('escalated_department_agent')
+        .insert({ department_id: id, agent_id: TEST_USERS.agent.id })
+    }
+    await ticket.merge({ departmentId: from }).save()
+    const transfer = () =>
+      post(
+        `/support/agent/chats/${sessionId}/transfer`,
+        { agent_id: TEST_USERS.agent.id, department_id: to },
+        TEST_USERS.admin
+      )
+
+    const config = getConfig() as any
+    const { visibility } = config
+    config.visibility = 'department'
+    try {
+      await agentIn(from)
+      const refused = await transfer()
+      assert.equal(refused.status, 403, refused.text)
+      const before = await chatState(sessionId)
+      assert.equal(before.ticket.departmentId, from)
+
+      await agentIn(to)
+      const moved = await transfer()
+      assert.equal(moved.status, 200, moved.text)
+      const after = await chatState(sessionId)
+      assert.deepEqual(
+        [after.ticket.departmentId, after.ticket.assignedTo, after.session.agentId],
+        [to, TEST_USERS.agent.id, TEST_USERS.agent.id]
+      )
+    } finally {
+      config.visibility = visibility
+      await members().whereIn('department_id', departments).delete()
+    }
+  })
+
+  test('an agent can transfer a chat out of their own department', async ({ assert }) => {
+    const { default: Department } = await import('../../src/models/department.js')
+    const { default: emitter } = await import('@adonisjs/core/services/emitter')
+    const { ESCALATED_EVENTS } = await import('../../src/events/index.js')
+    const config = getConfig() as any
+    const { visibility } = config
+
+    for (const agentId of [TEST_USERS.admin.id, null]) {
+      const sessionId = await acceptedChat()
+      const { ticket } = await chatState(sessionId)
+      const [from, to] = await Department.createMany(
+        ['out', 'in'].map((name) => ({ name, slug: `${name}-${sessionId}` })) as any
+      )
+      await ticket.merge({ departmentId: from.id }).save()
+      await running.db
+        .table('escalated_department_agent')
+        .insert({ department_id: from.id, agent_id: TEST_USERS.agent.id })
+
+      const events: any[] = []
+      const off = emitter.on(ESCALATED_EVENTS.CHAT_TRANSFERRED as any, (data: any) => {
+        events.push(data)
+      })
+      config.visibility = 'department'
+      try {
+        const moved = await post(
+          `/support/agent/chats/${sessionId}/transfer`,
+          { agent_id: agentId, department_id: to.id },
+          TEST_USERS.agent
+        )
+        assert.equal(moved.status, 200, moved.text)
+        assert.equal(moved.data.session.department_id, to.id)
+        assert.equal(moved.data.session.agent_id, agentId)
+        assert.lengthOf(events, 1)
+      } finally {
+        off()
+        config.visibility = visibility
+        await running.db.from('escalated_department_agent').where('department_id', from.id).delete()
+      }
+    }
+  })
+
+  test('a chat that ended while it was routed is not reported as open', async ({ assert }) => {
+    const { default: Routing } = await import('../../src/services/chat_routing_service.js')
+    const { default: ChatSession } = await import('../../src/models/chat_session.js')
+    const { findAvailableAgent } = Routing.prototype
+    Routing.prototype.findAvailableAgent = async ({ ticketId }: any) => {
+      await ChatSession.query()
+        .where('ticket_id', ticketId)
+        .update({ status: 'ended', agent_id: TEST_USERS.agent.id })
+      return TEST_USERS.agent.id
+    }
+    try {
+      const path = WIDGET + '/chat/start'
+      const body = await withGuestProof('POST', path, {
+        name: 'Erin Visitor',
+        email: `erin-${Date.now()}-${++sequence}@example.com`,
+        message: '',
+      })
+      const started = await post(path, body, null)
+      assert.equal(started.status, 201, started.text)
+      assert.equal(started.data.status, 'ended')
+    } finally {
+      Routing.prototype.findAvailableAgent = findAvailableAgent
+    }
+  })
+
+  test('a visitor keeps the chat when routing it fails', async ({ assert }) => {
+    const { default: Routing } = await import('../../src/services/chat_routing_service.js')
+    const { findAvailableAgent } = Routing.prototype
+    Routing.prototype.findAvailableAgent = async () => {
+      throw new Error('user lookup failed')
+    }
+    try {
+      const path = WIDGET + '/chat/start'
+      const body = await withGuestProof('POST', path, {
+        name: 'Erin Visitor',
+        email: `erin-${Date.now()}-${++sequence}@example.com`,
+        message: '',
+      })
+      const started = await post(path, body, null)
+      assert.equal(started.status, 201, started.text)
+      assert.equal(started.data.status, 'waiting')
+      assert.isNull(started.data.agent)
+      const { session } = await chatState(await chatSessionIdFor(started.data.visitor_token))
+      assert.equal(session.status, 'waiting')
+    } finally {
+      Routing.prototype.findAvailableAgent = findAvailableAgent
+    }
+  })
+
+  async function waitingChat() {
+    const { default: ChatSession } = await import('../../src/models/chat_session.js')
+    const sessionId = await acceptedChat()
+    const { ticket } = await chatState(sessionId)
+    await ChatSession.query()
+      .where('id', sessionId)
+      .update({ status: 'waiting', agent_id: null, accepted_at: null })
+    await ticket.merge({ status: 'open', assignedTo: null }).save()
+    return sessionId
+  }
+
+  test('a waiting chat transferred to an agent is accepted', async ({ assert }) => {
+    const { default: emitter } = await import('@adonisjs/core/services/emitter')
+    const { ESCALATED_EVENTS } = await import('../../src/events/index.js')
+    const sessionId = await waitingChat()
+    const events: any[] = []
+    const off = emitter.on(ESCALATED_EVENTS.CHAT_ASSIGNED as any, (data: any) => {
+      events.push([data.sessionId, data.agentId, data.ticket.status])
+    })
+    const transfer = (agentId: number) =>
+      post(`/support/agent/chats/${sessionId}/transfer`, { agent_id: agentId }, TEST_USERS.admin)
+    try {
+      // The second one moves a chat that is already accepted.
+      for (const { id } of [TEST_USERS.agent, TEST_USERS.admin]) {
+        const moved = await transfer(id)
+        assert.equal(moved.status, 200, moved.text)
+      }
+    } finally {
+      off()
+    }
+    assert.deepEqual(events, [[sessionId, TEST_USERS.agent.id, 'in_progress']])
+    const { session, ticket } = await chatState(sessionId)
+    assert.deepEqual([session.status, session.agentId], ['active', TEST_USERS.admin.id])
+    assert.isNotNull(session.acceptedAt)
+    assert.deepEqual([ticket.status, ticket.assignedTo], ['in_progress', TEST_USERS.admin.id])
+  })
+
+  test('a transfer to a department stands when routing it fails', async ({ assert }) => {
+    const { default: Department } = await import('../../src/models/department.js')
+    const { default: Routing } = await import('../../src/services/chat_routing_service.js')
+    const sessionId = await acceptedChat()
+    const slug = `unrouted-${sessionId}`
+    const department = await Department.create({ name: slug, slug } as any)
+    const { findAvailableAgent } = Routing.prototype
+    Routing.prototype.findAvailableAgent = async () => {
+      throw new Error('user lookup failed')
+    }
+    try {
+      const moved = await post(
+        `/support/agent/chats/${sessionId}/transfer`,
+        { department_id: department.id },
+        TEST_USERS.agent
+      )
+      assert.equal(moved.status, 200, moved.text)
+      const { status, agent_id: agentId, department_id: departmentId } = moved.data.session
+      assert.deepEqual([status, agentId, departmentId], ['waiting', null, department.id])
+    } finally {
+      Routing.prototype.findAvailableAgent = findAvailableAgent
+    }
+  })
 })

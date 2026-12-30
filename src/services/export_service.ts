@@ -86,7 +86,7 @@ export default class ExportService {
   private generateCsv(rows: Record<string, any>[]): string {
     if (rows.length === 0) return ''
     const headers = [...new Set(rows.flatMap((r) => Object.keys(r)))]
-    const lines = [headers.join(',')]
+    const lines = [headers.map((header) => this.escapeCsv(header)).join(',')]
     for (const row of rows) {
       lines.push(headers.map((h) => this.escapeCsv(row[h])).join(','))
     }
@@ -95,10 +95,12 @@ export default class ExportService {
 
   private escapeCsv(val: any): string {
     if (val === null || val === undefined) return ''
-    const str = String(val)
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replace(/"/g, '""')}"`
+    let str = String(val)
+    // Spreadsheets run a cell that starts like this as a formula; the quote
+    // keeps it as text. Numbers are left alone.
+    if (typeof val === 'string' && Number.isNaN(Number(val)) && /^\s*[=+\-@]|^[\t\r]/.test(str)) {
+      str = `'${str}`
     }
-    return str
+    return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str
   }
 }

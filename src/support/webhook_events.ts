@@ -1,7 +1,7 @@
 /**
  * Pure helpers for the outbound-webhooks subsystem.
  *
- * This module is intentionally a leaf (only `node:crypto`) so its logic —
+ * This module is intentionally a leaf (only Node's own modules) so its logic —
  * event mapping, payload shaping, HMAC signing, body truncation, retry
  * backoff, and the raw HTTP delivery — can be unit-tested against source
  * without a build step, mirroring the approach used by `ticket_link_types.ts`.
@@ -9,6 +9,9 @@
  */
 
 import { createHmac } from 'node:crypto'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { isIP, type LookupFunction } from 'node:net'
 
 /**
  * The canonical set of outbound webhook event names (the "wire" names sent in
@@ -181,9 +184,12 @@ export function webhookHeaders(
   return headers
 }
 
-/** Truncate a response body to at most `max` characters (default 2000). */
+/**
+ * Truncate a response body to at most `max` characters (default 2000), without
+ * NUL characters, which PostgreSQL refuses to store.
+ */
 export function truncateResponseBody(text: string, max: number = MAX_RESPONSE_BODY): string {
-  return (text ?? '').slice(0, max)
+  return (text ?? '').replaceAll('\0', '').slice(0, max)
 }
 
 /** Whether an HTTP status code counts as a successful delivery (2xx). */
@@ -207,8 +213,14 @@ export async function deliverWebhook(
   url: string,
   body: string,
   headers: Record<string, string>,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  addresses?: string[],
+  readBody = true
 ): Promise<DeliveryResult> {
+  // Enough for the characters that are kept; a character takes up to four bytes.
+  const maxBytes = readBody ? MAX_RESPONSE_BODY * 4 : 0
+  if (addresses) return postTo(addresses, url, body, headers, timeoutMs, maxBytes)
+
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
 
@@ -222,9 +234,92 @@ export async function deliverWebhook(
       redirect: 'manual',
       signal: controller.signal,
     })
-    const text = await response.text()
-    return { status: response.status, body: text }
+    return { status: response.status, body: await readPrefix(response.body, maxBytes) }
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * The first bytes of a response body. The rest is not read: breaking out closes
+ * the stream. One that breaks off gives what arrived, as the status is known.
+ */
+async function readPrefix(stream: AsyncIterable<any> | null, maxBytes: number): Promise<string> {
+  const chunks: Uint8Array[] = []
+  let length = 0
+  if (stream && maxBytes === 0) await (stream as any).cancel?.()
+  else if (stream) {
+    try {
+      for await (const chunk of stream) {
+        chunks.push(chunk)
+        length += chunk.length
+        if (length >= maxBytes) break
+      }
+    } catch {}
+  }
+  return Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8')
+}
+
+/**
+ * POST to one of these addresses, without looking the host name up again. The
+ * name still goes in the Host header and is what the certificate must match.
+ */
+function postTo(
+  addresses: string[],
+  url: string,
+  body: string,
+  headers: Record<string, string>,
+  timeoutMs: number,
+  maxBytes: number
+): Promise<DeliveryResult> {
+  const entries = addresses.map((address) => ({ address, family: isIP(address) }))
+  const lookup: LookupFunction = (_hostname, options, callback) => {
+    if (options.all) callback(null, entries)
+    else callback(null, entries[0].address, entries[0].family)
+  }
+
+  return new Promise((resolve, reject) => {
+    let answered: number | undefined
+    const target = new URL(url)
+    const send = target.protocol === 'https:' ? httpsRequest : httpRequest
+    // Node's client never follows a redirect.
+    const outgoing = send(
+      target,
+      {
+        method: 'POST',
+        headers: {
+          'Accept': '*/*',
+          'User-Agent': 'node',
+          ...headers,
+          'Accept-Encoding': 'identity',
+        },
+        // No shared connection: it may be open to another address.
+        agent: false,
+        lookup,
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      (response) => {
+        const status = response.statusCode ?? 0
+        answered = status
+        // Compressed all the same: this client does not decode, so leave it out.
+        const encoded = (response.headers['content-encoding'] ?? 'identity') !== 'identity'
+        if (maxBytes === 0 || encoded) {
+          resolve({ status, body: '' })
+          response.destroy()
+          return
+        }
+        readPrefix(response, maxBytes).then((text) => resolve({ status, body: text }), reject)
+      }
+    )
+    // 101 switches protocols and never becomes a response.
+    outgoing.on('upgrade', (_response, socket) => {
+      socket.destroy()
+      reject(new Error('The endpoint answered 101 Switching Protocols.'))
+    })
+    outgoing.on('error', (error) => {
+      if (answered === undefined) reject(error)
+      else resolve({ status: answered, body: '' })
+    })
+    outgoing.end(body)
+  })
 }

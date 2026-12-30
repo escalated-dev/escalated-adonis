@@ -34,6 +34,22 @@ export const BULK_ACTIONS: Record<string, string[]> = {
   mark_unread: [],
 }
 
+/** Macro actions => the permissions each needs, as on its own route. */
+const MACRO_ACTIONS: Record<string, string[]> = {
+  status: ['ticket.edit'],
+  priority: ['ticket.edit'],
+  assign: ['ticket.assign'],
+  tags: ['ticket.edit'],
+  department: ['ticket.edit'],
+  reply: ['reply.create'],
+  note: ['reply.create_internal'],
+}
+
+/** The slugs one action of a macro needs. */
+export function macroActionPermissions(type: string, value: unknown): string[] {
+  return [...(MACRO_ACTIONS[type] ?? []), ...(type === 'status' ? closing(value) : [])]
+}
+
 type Entries = Array<[string, string[]]>
 
 /**
@@ -261,7 +277,8 @@ function closing(status: unknown): string[] {
  *
  * Actions decided by the body are checked per action: a status change to
  * resolved/closed/reopened also needs ticket.close, and a bulk action needs
- * the permission of the action it names.
+ * the permission of the action it names. An API reply sent as an internal note
+ * needs reply.create_internal instead of reply.create.
  */
 export function requiredPermissions(
   routeName: string,
@@ -274,6 +291,9 @@ export function requiredPermissions(
     const action = String(input('action') ?? '')
     required = [...required, ...(BULK_ACTIONS[action] ?? [])]
     if (action === 'status') required = [...required, ...closing(input('value'))]
+  } else if (routeName === 'escalated.api.tickets.reply' && input('is_internal_note')) {
+    // Read as the controller reads it: any truthy value makes a note.
+    required = ['reply.create_internal']
   } else if (required.includes('ticket.edit') && input('status') !== undefined) {
     required = [...required, ...closing(input('status'))]
   }

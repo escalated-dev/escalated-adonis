@@ -11,7 +11,8 @@
 | A URL passes only if every address its host resolves to is public. IP
 | literals are checked as written, however they are spelled (the URL parser
 | normalises `0x7f000001` to `127.0.0.1`). Callers check on save and again
-| before each send, because a host name can resolve somewhere else later.
+| before each send, because a host name can resolve somewhere else later, and
+| connect to the addresses that were checked.
 |
 */
 
@@ -101,11 +102,15 @@ export interface OutboundUrlOptions {
 /**
  * Throws `UnsafeOutboundUrlError` unless `url` is an http(s) URL, without
  * credentials, whose host resolves only to public addresses.
+ *
+ * Returns the addresses that were checked. Send to those (`deliverWebhook`'s
+ * `addresses`): a second lookup could answer with another one. Undefined when
+ * private destinations are allowed and nothing was looked up.
  */
 export async function assertPublicHttpUrl(
   url: string,
   options: OutboundUrlOptions = {}
-): Promise<void> {
+): Promise<string[] | undefined> {
   let parsed: URL
   try {
     parsed = new URL(url)
@@ -124,7 +129,7 @@ export async function assertPublicHttpUrl(
   }
 
   if (options.allowPrivate) {
-    return
+    return undefined
   }
 
   const host = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '')
@@ -150,4 +155,6 @@ export async function assertPublicHttpUrl(
         'Set webhooks.allowPrivateUrls in config/escalated.ts to allow it.'
     )
   }
+
+  return addresses
 }

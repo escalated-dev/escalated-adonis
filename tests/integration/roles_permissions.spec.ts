@@ -758,4 +758,279 @@ test.group('Roles & permissions', (group) => {
     })
     assert.equal(missing.status, 404)
   })
+
+  // ---- API notes and tokens --------------------------------------------------------
+
+  test('an internal note by API needs reply.create_internal', async ({ assert }) => {
+    enforce()
+    await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'reply.create'])
+    const ticket = await openTicket()
+    const token = await tokenFor(TEST_USERS.agent)
+    const path = `/tickets/${ticket.reference}/reply`
+
+    const note = await api('POST', path, token, { body: 'A note', is_internal_note: true })
+    assert.equal(note.status, 403, JSON.stringify(note.body))
+    const reply = await api('POST', path, token, { body: 'A reply' })
+    assert.equal(reply.status, 201, JSON.stringify(reply.body))
+
+    await running.db.from('escalated_role_users').delete()
+    await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'reply.create_internal'])
+    const allowed = await api('POST', path, token, { body: 'A note', is_internal_note: true })
+    assert.equal(allowed.status, 201, JSON.stringify(allowed.body))
+    const refused = await api('POST', path, token, { body: 'A reply' })
+    assert.equal(refused.status, 403, JSON.stringify(refused.body))
+  })
+
+  async function apiTokens() {
+    return running.db.from('escalated_api_tokens').orderBy('id')
+  }
+
+  function createToken(owner: TestUser, abilities = ['agent']) {
+    return as(TEST_USERS.admin).visit('POST', `${ADMIN}/api-tokens`, {
+      data: { name: 'By an admin', user_id: owner.id, abilities },
+      referer: `${ADMIN}/api-tokens`,
+    })
+  }
+
+  test('an API token cannot be given to someone with permissions its maker lacks', async ({
+    assert,
+  }) => {
+    await running.db.from('escalated_api_tokens').delete()
+    enforce()
+    await giveRoleWith(TEST_USERS.admin, ['api_token.view', 'api_token.manage', 'ticket.view'])
+    await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'ticket.delete'])
+
+    const refused = await createToken(TEST_USERS.agent)
+    assert.equal(refused.status, 302)
+    assert.lengthOf(await apiTokens(), 0)
+
+    // Nor may a token of theirs get more abilities; a rename or fewer is fine.
+    const { default: ApiToken } = await import('../../src/models/api_token.js')
+    const { token } = await ApiToken.createToken(
+      { id: TEST_USERS.agent.id, constructor: { name: 'User' } },
+      'Theirs',
+      ['agent']
+    )
+    const update = (data: unknown) =>
+      as(TEST_USERS.admin).visit('PUT', `${ADMIN}/api-tokens/${token.id}`, {
+        data,
+        referer: `${ADMIN}/api-tokens`,
+      })
+    await update({ name: 'Changed', abilities: ['agent', 'admin'] })
+    await token.refresh()
+    assert.equal(token.name, 'Theirs')
+    assert.deepEqual(token.abilities, ['agent'])
+    await update({ name: 'Renamed', abilities: ['agent'] })
+    await token.refresh()
+    assert.equal(token.name, 'Renamed')
+
+    await giveRoleWith(TEST_USERS.admin, ['ticket.delete'])
+    await createToken(TEST_USERS.agent)
+    assert.lengthOf(await apiTokens(), 2)
+  })
+
+  test('an API token can only be given to staff', async ({ assert }) => {
+    await running.db.from('escalated_api_tokens').delete()
+    await createToken(TEST_USERS.customer)
+    assert.lengthOf(await apiTokens(), 0)
+    await createToken(TEST_USERS.agent)
+    assert.lengthOf(await apiTokens(), 1)
+  })
+
+  async function macro(actions: unknown[]) {
+    const { default: Macro } = await import('../../src/models/macro.js')
+    return Macro.create({
+      name: 'Macro',
+      description: null,
+      actions,
+      isShared: true,
+      order: 0,
+      createdBy: TEST_USERS.admin.id,
+    } as any)
+  }
+
+  test('a macro needs the permission of each of its actions', async ({ assert }) => {
+    enforce()
+    await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'macro.view', 'ticket.edit'])
+    const token = await tokenFor(TEST_USERS.agent)
+    const ticket = await openTicket()
+    const raise = { type: 'priority', value: 'high' }
+
+    for (const [action, slug] of [
+      [{ type: 'status', value: 'closed' }, 'ticket.close'],
+      [{ type: 'assign', value: TEST_USERS.agent.id }, 'ticket.assign'],
+      [{ type: 'reply', value: 'Hello' }, 'reply.create'],
+      [{ type: 'note', value: 'Hello' }, 'reply.create_internal'],
+    ] as const) {
+      const { id } = await macro([raise, action])
+      const body = { macro_id: id }
+      const panel = await as(TEST_USERS.agent).visit(
+        'POST',
+        `/support/agent/tickets/${ticket.reference}/macro`,
+        { data: body }
+      )
+      assert.equal(panel.status, 403, slug)
+      const called = await api('POST', `/tickets/${ticket.reference}/macro`, token, body)
+      assert.equal(called.status, 403, slug)
+      await ticket.refresh()
+      assert.equal(ticket.priority, 'low', slug)
+    }
+
+    const { id } = await macro([raise])
+    await api('POST', `/tickets/${ticket.reference}/macro`, token, { macro_id: id })
+    await ticket.refresh()
+    assert.equal(ticket.priority, 'high')
+  })
+
+  test('a macro that sets a custom solved status needs ticket.close', async ({ assert }) => {
+    const { default: CustomStatus } = await import('../../src/models/custom_status.js')
+    await CustomStatus.create({
+      label: 'Refunded',
+      slug: 'refunded_macro',
+      category: 'solved',
+      color: '#8b5cf6',
+      position: 0,
+      isDefault: false,
+      isSystem: false,
+    } as any)
+    enforce()
+    await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'macro.view', 'ticket.edit'])
+    const ticket = await openTicket()
+    const { id } = await macro([{ type: 'status', value: 'refunded_macro' }])
+    const run = () =>
+      as(TEST_USERS.agent).visit('POST', `/support/agent/tickets/${ticket.reference}/macro`, {
+        data: { macro_id: id },
+      })
+
+    const refused = await run()
+    assert.equal(refused.status, 403)
+    await giveRoleWith(TEST_USERS.agent, ['ticket.close'])
+    await run()
+    await ticket.refresh()
+    assert.equal(ticket.status, 'resolved')
+  })
+
+  test('a macro checks its assignee against the department the ticket has by then', async ({
+    assert,
+  }) => {
+    const { getConfig } = await import('../../src/helpers/config.js')
+    const { default: Department } = await import('../../src/models/department.js')
+    const config = getConfig() as any
+    const visibility = config.visibility
+    const [from, to] = await Promise.all(
+      ['from', 'to'].map((name) =>
+        Department.create({ name, slug: `macro-${name}`, isActive: true } as any)
+      )
+    )
+    await running.db
+      .table('escalated_department_agent')
+      .insert({ department_id: to.id, agent_id: TEST_USERS.agent.id })
+    const raise = { type: 'priority', value: 'high' }
+    const move = { type: 'department', value: to.id }
+    const assign = (value: number) => ({ type: 'assign', value })
+
+    try {
+      config.visibility = 'department'
+      const run = async (actions: unknown[]) => {
+        const ticket = await openTicket()
+        await ticket.merge({ departmentId: from.id }).save()
+        const { id } = await macro(actions)
+        const visit = await as(TEST_USERS.admin).visit(
+          'POST',
+          `/support/admin/tickets/${ticket.reference}/macro`,
+          { data: { macro_id: id } }
+        )
+        await ticket.refresh()
+        return [visit.status, ticket.priority, ticket.assignedTo]
+      }
+      const agent = assign(TEST_USERS.agent.id)
+      assert.deepEqual(await run([raise, agent, move]), [403, 'low', null])
+      assert.deepEqual(await run([raise, move, assign(TEST_USERS.customer.id)]), [403, 'low', null])
+      assert.deepEqual(await run([raise, assign(0)]), [403, 'low', null])
+      assert.deepEqual(await run([raise, move, agent]), [302, 'high', TEST_USERS.agent.id])
+    } finally {
+      config.visibility = visibility
+      await running.db.from('escalated_department_agent').where('department_id', to.id).delete()
+    }
+  })
+
+  for (const [label, path, body] of [
+    ['status route', (ref: string) => `${ref}/status`, () => ({ status: 'solved_route' })],
+    [
+      'bulk action',
+      () => 'bulk',
+      (id: number) => ({ ticket_ids: [id], action: 'status', value: 'solved_route' }),
+    ],
+  ] as Array<[string, (ref: string) => string, (id: number) => object]>) {
+    test(`the ${label} needs ticket.close for a custom solved status`, async ({ assert }) => {
+      const { default: CustomStatus } = await import('../../src/models/custom_status.js')
+      await CustomStatus.firstOrCreate({ slug: 'solved_route' }, {
+        label: 'Solved by route',
+        category: 'solved',
+        color: '#8b5cf6',
+        position: 0,
+        isDefault: false,
+        isSystem: false,
+      } as any)
+      enforce()
+      await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'ticket.edit'])
+      const ticket = await openTicket()
+      const send = async () => {
+        const visit = await as(TEST_USERS.agent).visit(
+          'POST',
+          `/support/agent/tickets/${path(ticket.reference)}`,
+          { data: body(ticket.id) }
+        )
+        await ticket.refresh()
+        return [visit.status, ticket.status]
+      }
+      assert.deepEqual(await send(), [403, 'open'])
+      await giveRoleWith(TEST_USERS.agent, ['ticket.close'])
+      assert.deepEqual(await send(), [302, 'resolved'])
+    })
+  }
+
+  test('no other form of a solved status gets past ticket.close', async ({ assert }) => {
+    const { default: CustomStatus } = await import('../../src/models/custom_status.js')
+    const custom = await CustomStatus.create({
+      label: 'Solved in any form',
+      slug: 'solved_any_form',
+      category: 'solved',
+      color: '#8b5cf6',
+      position: 0,
+      isDefault: false,
+      isSystem: false,
+    } as any)
+    enforce()
+    await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'ticket.edit', 'macro.view'])
+    const token = await tokenFor(TEST_USERS.agent)
+    const agent = (path: string, data: object) =>
+      as(TEST_USERS.agent).visit('POST', `/support/agent/tickets/${path}`, { data })
+
+    const slug = custom.slug
+    const forms = [slug, [slug], { slug }, custom.id, String(custom.id), ['resolved'], ' resolved']
+    for (const value of forms) {
+      const ticket = await openTicket()
+      const { id, reference } = ticket
+      const { id: macroId } = await macro([{ type: 'status', value }])
+      const send = {
+        single: () => agent(`${reference}/status`, { status: value }),
+        api: () => api('PATCH', `/tickets/${reference}/status`, token, { status: value }),
+        bulk: () => agent('bulk', { ticket_ids: [id], action: 'status', value }),
+        macro: () => agent(`${reference}/macro`, { macro_id: macroId }),
+      }
+      for (const [way, request] of Object.entries(send)) {
+        const { status } = await request()
+        await ticket.refresh()
+        assert.equal(ticket.status, 'open', `${way}: ${JSON.stringify(value)}`)
+        if (value === slug) assert.equal(status, 403, way)
+      }
+    }
+
+    await giveRoleWith(TEST_USERS.agent, ['ticket.close'])
+    const ticket = await openTicket()
+    await api('PATCH', `/tickets/${ticket.reference}/status`, token, { status: slug })
+    await ticket.refresh()
+    assert.equal(ticket.status, 'resolved')
+  })
 })

@@ -91,6 +91,8 @@ export function ssoRoutePrefix(): string {
   return String(getConfig().routes?.prefix ?? 'support').replace(/^\/+|\/+$/g, '')
 }
 
+const DEFAULT_BASE_URL = 'http://localhost'
+
 /** The public base URL, without a trailing slash. */
 export function ssoBaseUrl(): string {
   const configured =
@@ -99,14 +101,23 @@ export function ssoBaseUrl(): string {
       ? (getConfig() as any).appUrl
       : undefined) ??
     envString('APP_URL') ??
-    'http://localhost'
+    DEFAULT_BASE_URL
   return String(configured).replace(/\/+$/, '')
 }
 
 /** An absolute URL for `{prefix}/sso/{path}`. */
-export function ssoUrl(path: string): string {
+export function ssoUrl(path: string, base = ssoBaseUrl()): string {
   const prefix = ssoRoutePrefix()
-  return `${ssoBaseUrl()}/${prefix ? `${prefix}/` : ''}sso/${path}`
+  return `${base}/${prefix ? `${prefix}/` : ''}sso/${path}`
+}
+
+/**
+ * Where a SAML sign-in finishes: on the same site while the base URL is the
+ * default, which config/escalated.ts also has when APP_URL is not set.
+ */
+export function ssoCompleteUrl(): string {
+  const base = ssoBaseUrl()
+  return ssoUrl('complete', base === DEFAULT_BASE_URL ? '' : base)
 }
 
 export function ssoSpEntityId(): string {

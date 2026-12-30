@@ -5,7 +5,14 @@ import {
   createDecipheriv,
   timingSafeEqual,
 } from 'node:crypto'
+import app from '@adonisjs/core/services/app'
 import { HOTP, Secret, TOTP } from 'otpauth'
+
+/**
+ * Releases up to 0.7.20 encrypted secrets with these when the application had
+ * no key, or an empty one. Only still read, so nobody loses their enrolment.
+ */
+const RETIRED_KEYS = ['escalated-two-factor-fallback-key', '']
 
 /**
  * Result of attempting to consume a recovery code.
@@ -164,13 +171,25 @@ export default class TwoFactorService {
     return { valid: true, remaining }
   }
 
+  /** Whether there is an application key to encrypt secrets with. */
+  canEncrypt(): boolean {
+    return this.appKey() !== null
+  }
+
   /**
    * Encrypt a secret for storage at rest (AES-256-GCM). The key is derived from
-   * the host app key so secrets are unreadable without it.
+   * the host app key so secrets are unreadable without it. Throws when the
+   * application has no key.
    */
   encryptSecret(plain: string): string {
+    const appKey = this.appKey()
+    if (appKey === null) {
+      throw new Error(
+        'Escalated: two-factor authentication needs an application key to encrypt its secrets. Set APP_KEY (or ESCALATED_APP_KEY).'
+      )
+    }
     const iv = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', this.encryptionKey(), iv)
+    const cipher = createCipheriv('aes-256-gcm', this.deriveKey(appKey), iv)
     const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
     const tag = cipher.getAuthTag()
     return [iv.toString('base64'), tag.toString('base64'), encrypted.toString('base64')].join(':')
@@ -181,6 +200,15 @@ export default class TwoFactorService {
    * is malformed or authentication fails (e.g. wrong key / tampering).
    */
   decryptSecret(payload: string): string | null {
+    const appKey = this.appKey()
+    for (const key of appKey === null ? RETIRED_KEYS : [appKey, ...RETIRED_KEYS]) {
+      const secret = this.decryptWith(key, payload)
+      if (secret !== null) return secret
+    }
+    return null
+  }
+
+  private decryptWith(appKey: string, payload: string): string | null {
     try {
       const [ivB64, tagB64, dataB64] = payload.split(':')
       if (!ivB64 || !tagB64 || !dataB64) {
@@ -188,7 +216,7 @@ export default class TwoFactorService {
       }
       const decipher = createDecipheriv(
         'aes-256-gcm',
-        this.encryptionKey(),
+        this.deriveKey(appKey),
         Buffer.from(ivB64, 'base64')
       )
       decipher.setAuthTag(Buffer.from(tagB64, 'base64'))
@@ -217,13 +245,19 @@ export default class TwoFactorService {
     return String(code ?? '').replace(/\s+/g, '')
   }
 
-  /**
-   * Derive a 32-byte AES key from the host app key.
-   */
-  private encryptionKey(): Buffer {
-    const appKey =
-      process.env.APP_KEY ?? process.env.ESCALATED_APP_KEY ?? 'escalated-two-factor-fallback-key'
-    return createHash('sha256').update(String(appKey)).digest()
+  /** The host app key: APP_KEY, ESCALATED_APP_KEY, or `appKey` in config/app.ts. Null without one. */
+  private appKey(): string | null {
+    const configured = app?.config?.get<any>('app.appKey', null)
+    const key =
+      process.env.APP_KEY ||
+      process.env.ESCALATED_APP_KEY ||
+      (typeof configured?.release === 'function' ? configured.release() : configured)
+    return typeof key === 'string' && key !== '' ? key : null
+  }
+
+  /** Derive a 32-byte AES key from an app key. */
+  private deriveKey(appKey: string): Buffer {
+    return createHash('sha256').update(appKey).digest()
   }
 
   /**

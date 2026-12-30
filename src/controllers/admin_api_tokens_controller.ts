@@ -5,6 +5,9 @@ import AuditService from '../services/audit_service.js'
 import { AUDIT_ACTIONS } from '../support/audit_events.js'
 import { getConfig } from '../helpers/config.js'
 import { getRenderer } from '../rendering/renderer.js'
+import { rolesPermissionsEnabled } from '../support/access_features.js'
+import { getAuthUser } from '../support/auth_user.js'
+import { userPermissions } from '../support/permissions.js'
 import { resolveUserModel } from '../support/user_model.js'
 
 export default class AdminApiTokensController {
@@ -61,9 +64,13 @@ export default class AdminApiTokensController {
     }
 
     // Load the user model
-    const config = (globalThis as any).__escalated_config
     const UserModel = await resolveUserModel()
-    const user = await UserModel.findOrFail(userId)
+    const user = await UserModel.find(userId)
+    const refusal = await this.ownerRefusal(ctx, user)
+    if (refusal) {
+      ctx.session.flash('error', refusal)
+      return ctx.response.redirect().back()
+    }
 
     const expiresAt = expiresInDays ? DateTime.now().plus({ days: Number(expiresInDays) }) : null
 
@@ -91,6 +98,17 @@ export default class AdminApiTokensController {
       token.name = data.name
     }
     if (data.abilities !== undefined && Array.isArray(data.abilities)) {
+      // Adding abilities is as good as a new token; a rename or fewer abilities
+      // needs no check.
+      const current = token.abilities ?? []
+      const added = data.abilities.some((ability: unknown) => !current.includes(String(ability)))
+      if (added && !current.includes('*')) {
+        const refusal = await this.ownerRefusal(ctx, await token.loadTokenable())
+        if (refusal) {
+          ctx.session.flash('error', refusal)
+          return ctx.response.redirect().back()
+        }
+      }
       token.abilities = data.abilities
     }
 
@@ -128,23 +146,40 @@ export default class AdminApiTokensController {
   // ---- Private Helpers ----
 
   /**
+   * Why the signed-in admin may not hold a token of this owner, or null when
+   * they may. A token acts as its owner, so the owner must be staff and, while
+   * roles & permissions is on, hold no permission the admin lacks.
+   */
+  protected async ownerRefusal(ctx: HttpContext, owner: any): Promise<string | null> {
+    if (!owner || !(await this.isStaff(owner))) return 'API tokens can only be given to staff.'
+    if (!rolesPermissionsEnabled()) return null
+
+    const own = await userPermissions(getAuthUser((ctx as any).auth)?.id as any)
+    const owners = await userPermissions(owner.id)
+    return owners.every((slug) => own.includes(slug))
+      ? null
+      : 'This user has permissions you do not have.'
+  }
+
+  protected async isStaff(user: any): Promise<boolean> {
+    const authorization = getConfig().authorization
+    return (
+      (authorization?.isAgent ? await authorization.isAgent(user) : false) ||
+      (authorization?.isAdmin ? await authorization.isAdmin(user) : false)
+    )
+  }
+
+  /**
    * Get all users who pass the agent or admin gate.
    */
   protected async getAgentUsers(): Promise<{ id: number; name: string; email: string }[]> {
-    const config = (globalThis as any).__escalated_config
     try {
       const UserModel = await resolveUserModel()
       const users = await UserModel.all()
 
       const agents: { id: number; name: string; email: string }[] = []
       for (const user of users) {
-        const isAgent = config?.authorization?.isAgent
-          ? await config.authorization.isAgent(user)
-          : false
-        const isAdmin = config?.authorization?.isAdmin
-          ? await config.authorization.isAdmin(user)
-          : false
-        if (isAgent || isAdmin) {
+        if (await this.isStaff(user)) {
           agents.push({
             id: user.id,
             name: user.name ?? user.fullName ?? '',

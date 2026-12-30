@@ -7,6 +7,7 @@ import CustomFieldService from '../services/custom_field_service.js'
 import { getConfig } from '../helpers/config.js'
 import { getRenderer } from '../rendering/renderer.js'
 import { redirectToRoute } from '../support/routing.js'
+import { customerTicket, customerTicketPage } from '../support/customer_ticket.js'
 import { t } from '../support/i18n.js'
 
 export default class CustomerTicketsController {
@@ -23,7 +24,7 @@ export default class CustomerTicketsController {
     const tickets = await this.ticketService.list(filters, user as any)
 
     return getRenderer().render(ctx, 'Escalated/Customer/Index', {
-      tickets,
+      tickets: customerTicketPage(tickets),
       filters: ctx.request.only(['status', 'search']),
     })
   }
@@ -100,7 +101,7 @@ export default class CustomerTicketsController {
     await signAttachments([ticket, ...(ticket.replies ?? [])])
 
     return getRenderer().render(ctx, 'Escalated/Customer/Show', {
-      ticket,
+      ticket: customerTicket(ticket),
       custom_fields: await this.customFields.ticketValues(ticket.id),
     })
   }

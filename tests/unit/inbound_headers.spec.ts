@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  firstAddress,
   fromHeaderAddress,
   headersFromPairs,
   isAutoReply,
@@ -53,6 +54,43 @@ describe('inbound headers', () => {
       'dana@example.com'
     )
     assert.equal(fromHeaderAddress(message({ fromEmail: 'dana@example.com' })), 'dana@example.com')
+  })
+
+  it('still exports firstAddress', () => {
+    assert.equal(firstAddress('Dana <dana@example.com>, x@y.test'), 'dana@example.com')
+    assert.equal(firstAddress(null), '')
+  })
+
+  it('reads the one sender of a From header', () => {
+    const from = (header: string) =>
+      fromHeaderAddress(message({ fromEmail: 'envelope@esp.test', rawHeaders: { From: header } }))
+    for (const header of [
+      '<jane@example.com>',
+      'Doe, Jane <jane@example.com>',
+      '"<other@example.org>" <jane@example.com>',
+      '"other@example.org, x" <jane@example.com>',
+      '(<other@example.org>) jane@example.com',
+      'Jane "JD <jane@example.com>',
+      'Jane\r\n <jane@example.com>',
+      'Team: jane@example.com;',
+      'Jane <jane@example.com (work)>',
+      'Jane < (a (b)) jane@example.com >',
+    ]) {
+      assert.equal(from(header), 'jane@example.com', header)
+    }
+    for (const header of [
+      'a@example.com, <b@example.org>',
+      '<a@example.com> <b@example.org>',
+      '<a@example.com> b@example.org',
+      'b @ example.org, a@example.com',
+      'a@example.com\nb@example.org',
+      'Jane Doe',
+      'a(x)b@example.com',
+      '<a(x)b@example.com>',
+      '<a@example.com (x) b@example.org>',
+    ]) {
+      assert.equal(from(header), '', header)
+    }
   })
 
   it('recognises automatic replies', () => {

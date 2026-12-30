@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clickSignature } from '../../support/newsletter_links.js'
 import type NewsletterDelivery from '../../models/newsletter/newsletter_delivery.js'
 
 const ALLOWED_SCHEMES = ['http', 'https', 'mailto', 'tel']
@@ -141,7 +142,12 @@ export default class NewsletterRenderer {
           .replace(/\+/g, '-')
           .replace(/\//g, '_')
           .replace(/=+$/, '')
-        return `${prefix}${quote}${baseUrl}/escalated/n/c/${delivery.trackingToken}?u=${encoded}${quote}`
+        // Nothing to track for a preview, whose delivery is never saved.
+        if (delivery.$isPersisted === false) return match
+        const signature = clickSignature(delivery.trackingToken, href)
+        // Without a key the link cannot be signed, so it stays direct.
+        if (signature === null) return match
+        return `${prefix}${quote}${baseUrl}/escalated/n/c/${delivery.trackingToken}?u=${encoded}&amp;s=${signature}${quote}`
       }
     )
   }

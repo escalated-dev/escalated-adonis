@@ -6,6 +6,7 @@ import { getConfig } from '../helpers/config.js'
 import NewsletterRenderer from '../services/newsletter/newsletter_renderer.js'
 import NewsletterTracker from '../services/newsletter/newsletter_tracker.js'
 import { decodeTrackedUrl, NewsletterValidationError } from '../support/newsletter_http.js'
+import { hasClickSignature, occursIn } from '../support/newsletter_links.js'
 
 const PIXEL_BYTES = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63fcffff3f030005fe02fedccc59e70000000049454e44ae426082',
@@ -34,7 +35,20 @@ export default class NewsletterPublicController {
   async click(ctx: HttpContext) {
     try {
       const destination = decodeTrackedUrl(String(ctx.request.input('u', '')))
-      await this.tracker.recordClick(String(ctx.params.token), destination)
+      const token = String(ctx.params.token)
+      const signature = String(ctx.request.input('s', ''))
+      if (
+        !hasClickSignature(token, destination, signature) &&
+        !(await this.linksTo(token, destination))
+      ) {
+        return ctx.response
+          .header('Content-Type', 'text/html; charset=utf-8')
+          .status(400)
+          .send(
+            '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Link unavailable</title></head><body><p>This link is not valid. Open it again from the email it came in.</p></body></html>'
+          )
+      }
+      await this.tracker.recordClick(token, destination)
       return ctx.response.redirect(destination, false, 302)
     } catch (error) {
       if (error instanceof NewsletterValidationError) {
@@ -78,11 +92,7 @@ export default class NewsletterPublicController {
   }
 
   async view(ctx: HttpContext) {
-    const delivery = await NewsletterDelivery.query()
-      .where('tracking_token', String(ctx.params.token))
-      .preload('newsletter', (q) => q.preload('template'))
-      .preload('contact')
-      .first()
+    const delivery = await this.renderable(String(ctx.params.token))
 
     if (!delivery) {
       return ctx.response
@@ -97,6 +107,22 @@ export default class NewsletterPublicController {
       .header('Content-Type', 'text/html; charset=utf-8')
       .status(200)
       .send(this.renderer.render(delivery))
+  }
+
+  private async renderable(token: string): Promise<NewsletterDelivery | null> {
+    return NewsletterDelivery.query()
+      .where('tracking_token', token)
+      .preload('newsletter', (q) => q.preload('template'))
+      .preload('contact')
+      .first()
+  }
+
+  /** Whether the newsletter this delivery is of has the target in it. */
+  private async linksTo(token: string, target: string): Promise<boolean> {
+    const delivery = await this.renderable(token)
+    if (!delivery?.newsletter || !delivery.contact) return false
+    const renderer = new NewsletterRenderer({ ...this.rendererOptions(), trackingEnabled: false })
+    return occursIn(renderer.render(delivery), target)
   }
 
   private async findDelivery(token: string): Promise<NewsletterDelivery | null> {

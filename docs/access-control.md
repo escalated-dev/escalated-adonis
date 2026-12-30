@@ -45,7 +45,10 @@ Give users who should have everything the `admin` role.
 - Bulk actions need the permission of the action: `assign` needs
   `ticket.assign`, `delete` needs `ticket.delete`, the rest `ticket.edit`
   (and `ticket.close` for a closing status).
-- Applying a macro needs `macro.view` and `ticket.edit`.
+- Applying a macro needs `macro.view` and `ticket.edit`, plus the permission of
+  each of its actions: `ticket.close` for a closing status, `ticket.assign`,
+  `reply.create` for a reply, `reply.create_internal` for a note. If one is
+  missing, the macro changes nothing.
 - API tokens act as their owner, so the staff API checks the owner's
   permissions as well as the token's abilities.
 - The newsletter screens check `newsletters.manage` and `newsletters.send` only
@@ -190,6 +193,7 @@ and the SSO settings screen (`escalated.admin.settings.sso*`) answer 404.
 | `GET sso/login` | `escalated.sso.login` | Start sign-in (`?intended=/local/path` to land there) |
 | `GET sso/saml/metadata` | `escalated.sso.saml.metadata` | SP metadata; its URL is the default SP entity ID |
 | `POST sso/saml/acs` | `escalated.sso.saml.acs` | SAML assertion consumer (HTTP-POST) |
+| `GET sso/complete` | `escalated.sso.complete` | Finish a SAML sign-in in the browser that started it |
 | `GET sso/oauth/callback` | `escalated.sso.oauth.callback` | OAuth 2 / OIDC redirect URI |
 | `GET\|POST sso/jwt/callback` | `escalated.sso.jwt.callback` | JWT hand-off (`jwt` parameter) |
 

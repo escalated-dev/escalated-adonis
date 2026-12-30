@@ -1,7 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import { signAttachments } from '../support/attachment_access.js'
 import emitter from '@adonisjs/core/services/emitter'
-import type Ticket from '../models/ticket.js'
 import Reply from '../models/reply.js'
 import Department from '../models/department.js'
 import EscalatedSetting from '../models/escalated_setting.js'
@@ -11,6 +10,7 @@ import { ESCALATED_EVENTS } from '../events/index.js'
 import { getConfig } from '../helpers/config.js'
 import { getRenderer } from '../rendering/renderer.js'
 import { redirectToRoute } from '../support/routing.js'
+import { customerTicket } from '../support/customer_ticket.js'
 import { t } from '../support/i18n.js'
 import {
   InvalidCode,
@@ -141,7 +141,7 @@ export default class GuestTicketsController {
 
     privateResponse(ctx.response)
     return getRenderer().render(ctx, 'Escalated/Guest/Show', {
-      ticket: guestTicketPayload(ticket),
+      ticket: customerTicket(ticket),
       token: ctx.params.token,
     })
   }
@@ -193,29 +193,4 @@ function backWithErrors(ctx: HttpContext, errors: Record<string, string>) {
   const messages = Object.entries(errors).map(([field, message]) => ({ field, message }))
   ctx.session.flashValidationErrors({ code: 'E_VALIDATION_ERROR', messages } as any)
   return ctx.response.redirect().back()
-}
-
-/**
- * What the guest page may see: the ticket without host metadata, chat
- * metadata or the requester record, and replies without metadata.
- */
-function guestTicketPayload(ticket: Ticket) {
-  const payload: Record<string, any> = ticket.serialize()
-  for (const key of [
-    'metadata',
-    'chat_metadata',
-    'guest_token',
-    'requester_type',
-    'requester_id',
-  ]) {
-    delete payload[key]
-  }
-  if (Array.isArray(payload.replies)) {
-    payload.replies = payload.replies.map((reply: Record<string, any>) => {
-      const rest = { ...reply }
-      delete rest.metadata
-      return rest
-    })
-  }
-  return payload
 }

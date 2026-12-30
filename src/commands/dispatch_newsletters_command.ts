@@ -55,7 +55,15 @@ export default class DispatchNewslettersCommand extends BaseCommand {
       const planner = new NewsletterPlanner()
       for (const newsletter of due) {
         this.logger.info(`Planning newsletter #${newsletter.id}`)
-        await planner.plan(newsletter)
+        try {
+          await planner.planDue(newsletter)
+        } catch (error) {
+          // It stays scheduled for the next run; the others still go out.
+          this.exitCode = 1
+          this.logger.error(
+            `Newsletter #${newsletter.id} could not be planned: ${error instanceof Error ? error.message : String(error)}`
+          )
+        }
       }
 
       this.logger.info('Dispatching batch…')
@@ -73,7 +81,7 @@ export default class DispatchNewslettersCommand extends BaseCommand {
         },
       })
       await dispatcher.dispatchBatch()
-      this.logger.success('Done.')
+      if (!this.exitCode) this.logger.success('Done.')
     } finally {
       tickRunning = false
     }

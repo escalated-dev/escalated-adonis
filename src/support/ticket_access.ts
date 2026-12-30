@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { ModelQueryBuilder } from '@adonisjs/lucid/orm'
 import { DatabaseQueryBuilder } from '@adonisjs/lucid/database'
-import { getConfig } from '../helpers/config.js'
+import type { QueryClientContract } from '@adonisjs/lucid/types/database'
+import { escalatedDb, getConfig } from '../helpers/config.js'
+import { passesStaffGate } from './staff_gates.js'
 import { findHostUser } from './user_model.js'
 
 export interface TicketAccount {
@@ -254,6 +256,73 @@ export async function agentCanAccessTicket(
   const authorization = getConfig().authorization
   if (!(await authorization.isAdmin(user)) && !(await authorization.isAgent(user))) return false
   return userCanAccessTicket(user, ticket)
+}
+
+/**
+ * Whether a ticket or chat may be given to the user: agents and admins who can
+ * see the ticket, the people the assignee pickers offer. For a ticket about to
+ * move, pass the department it moves to.
+ */
+export async function agentCanTakeTicket(
+  userId: string | number,
+  ticket: { id: number },
+  departmentId?: number
+): Promise<boolean> {
+  if (departmentId !== undefined) return (await ticketTaker(userId))(ticket, departmentId)
+  const user = await ticketUser(userId)
+  if (!(await passesStaffGate('isAgent', user)) && !(await passesStaffGate('isAdmin', user))) {
+    return false
+  }
+  return !restrictedTicketAccess() || userCanAccessTicket(user, ticket)
+}
+
+/**
+ * Looks the user up now, and returns the check of agentCanTakeTicket() for a
+ * ticket in the given department. The check reads only Escalated's own tables,
+ * through `client` when given, so it can run inside a transaction.
+ */
+export async function ticketTaker(
+  userId: string | number
+): Promise<
+  (
+    ticket: { id: number },
+    departmentId: number | null,
+    client?: QueryClientContract
+  ) => Promise<boolean>
+> {
+  const user = await ticketUser(userId)
+  const admin = await passesStaffGate('isAdmin', user)
+  if (!admin && !(await passesStaffGate('isAgent', user))) return async () => false
+  if (admin || !restrictedTicketAccess()) return async () => true
+
+  const scoped = getConfig().accounts?.scopeAgents
+  const account = scoped
+    ? await resolveTicketAccount({
+        kind: 'agent',
+        type: user.constructor.name,
+        id: user.id,
+        model: user,
+      })
+    : null
+
+  // The checks of ticketPredicate(), with the given department.
+  return (ticket, departmentId, client) =>
+    withoutTicketAccess(async () => {
+      if (getConfig().visibility === 'department') {
+        const db = client ?? (await escalatedDb())
+        const member = await db
+          .from('escalated_department_agent')
+          .where({ department_id: departmentId, agent_id: userId })
+          .first()
+        if (!member) return false
+      }
+      if (!scoped) return true
+      if (!account) return false
+      const { default: Ticket } = await import('../models/ticket.js')
+      const query = Ticket.query({ client }).where('id', ticket.id)
+      whereAccount(query, account)
+      return !!(await query.first())
+    })
 }
 
 export function accountCondition(query: any, value: unknown, operator = 'equals'): void {

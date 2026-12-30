@@ -207,6 +207,11 @@ test.group('Single sign-on', (group) => {
     return signed === 'none' ? xml : sign(xml, signed, key)
   }
 
+  /** Follows an absolute redirect to this application. */
+  function follow(client: InertiaClient, location: string | null | undefined) {
+    return client.visit('GET', String(location).replace(running.baseUrl, ''))
+  }
+
   function postAcs(client: InertiaClient, xml: string) {
     return client.visit('POST', `${SSO}/saml/acs`, { form: { SAMLResponse: b64(xml) } })
   }
@@ -501,17 +506,90 @@ test.group('Single sign-on', (group) => {
     assert.equal(await signedInAs(client), 401)
     const { requestId } = await startSaml(client)
 
-    // The IdP posts cross-site, so the browser does not send the session cookie.
-    const acs = await postAcs(guest(), samlResponse(requestId, { email: 'USER2@Example.test' }))
+    // The IdP posts cross-site, so the browser does not send its cookies. It
+    // does on the redirect to sso/complete, which signs it in.
+    const poster = guest()
+    const acs = await postAcs(poster, samlResponse(requestId, { email: 'USER2@Example.test' }))
     assert.equal(acs.status, 302, JSON.stringify(acs.body))
-    assert.equal(acs.location, `${PREFIX}/agent/tickets`)
+    assert.match(acs.location ?? '', /^\/support\/sso\/complete\?token=/)
+    assert.equal(await signedInAs(poster), 401)
 
-    // The ACS answer carries the signed-in session; the same browser is in.
-    const browser = guest()
-    const second = await startSaml(browser)
-    const signedIn = await postAcs(browser, samlResponse(second.requestId))
-    assert.equal(signedIn.status, 302)
-    assert.equal(await signedInAs(browser), 200)
+    const signedIn = await follow(client, acs.location!)
+    assert.equal(signedIn.status, 302, JSON.stringify(signedIn.body))
+    assert.equal(signedIn.location, `${PREFIX}/agent/tickets`)
+    assert.equal(await signedInAs(client), 200)
+  })
+
+  test('SAML: only the browser that started the sign-in can finish it, once', async ({
+    assert,
+  }) => {
+    await samlProvider()
+    const starter = guest()
+    const { requestId } = await startSaml(starter)
+    const acs = await postAcs(starter, samlResponse(requestId))
+
+    // Another browser, also one with a sign-in of its own under way.
+    const other = guest()
+    await startSaml(other)
+    for (const browser of [guest(), other]) {
+      assert.equal(await statusOf(follow(browser, acs.location!)), 403)
+      assert.equal(await signedInAs(browser), 401)
+    }
+
+    for (const token of ['', 'token=nonsense', 'token[]=a']) {
+      assert.equal(await statusOf(starter.visit('GET', `${SSO}/complete?${token}`)), 403, token)
+    }
+
+    assert.equal(await statusOf(follow(starter, acs.location!)), 302)
+    assert.equal(await statusOf(follow(starter, acs.location!)), 403)
+  })
+
+  test('SAML: the sign-in finishes under the public base URL', async ({ assert }) => {
+    await samlProvider()
+    const { requestId } = await startSaml(guest())
+    const base = 'https://example.test/help'
+    configure({ sso: true }, { baseUrl: base, acsUrl: acsUrl(), spEntityId: metadataUrl() })
+    const acs = await postAcs(guest(), samlResponse(requestId))
+    assert.isTrue(acs.location?.startsWith(`${base}${SSO}/complete?token=`), acs.location!)
+  })
+
+  test('SAML: without a public base URL the sign-in finishes on the same site', async ({
+    assert,
+  }) => {
+    await samlProvider()
+    const urls = { acsUrl: acsUrl(), spEntityId: metadataUrl() }
+    const { getConfig } = await import('../../src/helpers/config.js')
+    const config = getConfig() as any
+    const { appUrl } = config
+    const { APP_URL: env } = process.env
+    configure({ sso: true }, { ...urls, baseUrl: undefined })
+    delete process.env.APP_URL
+    try {
+      // Not set, and as config/escalated.ts sets it without APP_URL.
+      for (const base of [undefined, 'http://localhost']) {
+        config.appUrl = base
+        const { requestId } = await startSaml(guest())
+        const acs = await postAcs(guest(), samlResponse(requestId))
+        assert.isTrue(acs.location?.startsWith(`${SSO}/complete?token=`), acs.location!)
+      }
+    } finally {
+      config.appUrl = appUrl
+      if (env !== undefined) process.env.APP_URL = env
+    }
+  })
+
+  test('SAML: the page asked for is opened after the sign-in', async ({ assert }) => {
+    await samlProvider()
+    const client = guest()
+    const { requestId } = await startSaml(client)
+    const acs = await guest().visit('POST', `${SSO}/saml/acs`, {
+      form: {
+        SAMLResponse: b64(samlResponse(requestId)),
+        RelayState: `${PREFIX}/agent/tickets/TK-1`,
+      },
+    })
+    const signedIn = await follow(client, acs.location!)
+    assert.equal(signedIn.location, `${PREFIX}/agent/tickets/TK-1`)
   })
 
   test('SAML: refuses responses that fail any check, and signs nobody in', async ({ assert }) => {
@@ -781,6 +859,16 @@ test.group('Single sign-on', (group) => {
     assert.equal(user!.role, 'customer')
     assert.isAbove(user!.password!.length, 30)
     assert.equal(await signedInAs(created), 403)
+  })
+
+  test('an email that fits more than one user is refused', async ({ assert }) => {
+    await jwtProvider()
+    await User.create({ email: 'Twin@example.test' })
+    const signIn = async () => jwtCallback(guest(), await jwt({ email: 'twin@example.test' }))
+    assert.equal(await statusOf(signIn()), 302)
+
+    await User.create({ email: 'twin@example.test' })
+    assert.equal(await statusOf(signIn()), 403)
   })
 
   test('role mapping assigns the named role only with roles on and sso.syncRoles on', async ({

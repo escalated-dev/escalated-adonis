@@ -1,6 +1,7 @@
 import { test } from '@japa/runner'
 import { randomBytes } from 'node:crypto'
 import NewsletterRenderer from '../../src/services/newsletter/newsletter_renderer.js'
+import { occursIn } from '../../src/support/newsletter_links.js'
 import {
   assertEmail,
   assertOneOf,
@@ -67,6 +68,7 @@ test.group('NewsletterRenderer', () => {
   })
 
   test('rewrites links and injects pixel when tracking enabled', ({ assert }) => {
+    process.env.APP_KEY ??= 'test-application-key-of-32-chars!'
     const renderer = new NewsletterRenderer({
       baseUrl: 'http://localhost',
       trackingEnabled: true,
@@ -77,6 +79,25 @@ test.group('NewsletterRenderer', () => {
     assert.include(html, '/escalated/n/c/tok')
     assert.notInclude(html, 'https://example.com')
     assert.include(html, '/escalated/n/o/tok.gif')
+  })
+
+  test('leaves links direct when there is no key to sign them with', async ({ assert }) => {
+    const { default: app } = await import('@adonisjs/core/services/app')
+    const { APP_KEY: key, ESCALATED_APP_KEY: other } = process.env
+    const configured = app?.config?.get('app.appKey', undefined)
+    delete process.env.APP_KEY
+    delete process.env.ESCALATED_APP_KEY
+    app?.config?.set('app.appKey', undefined)
+    try {
+      const html = new NewsletterRenderer({
+        markdownToHtml: () => '<a href="https://example.com/page">link</a>',
+      }).render(deliveryShape() as any)
+      assert.include(html, '<a href="https://example.com/page">')
+    } finally {
+      if (key !== undefined) process.env.APP_KEY = key
+      if (other !== undefined) process.env.ESCALATED_APP_KEY = other
+      app?.config?.set('app.appKey', configured)
+    }
   })
 
   test('strips javascript: links instead of proxying', ({ assert }) => {
@@ -163,4 +184,39 @@ test.group('ESP webhook token parsing', () => {
 test('tracking tokens are 40 hex chars', ({ assert }) => {
   const token = randomBytes(20).toString('hex')
   assert.equal(token.length, 40)
+})
+
+test('a target is found in a newsletter only as a whole URL', ({ assert }) => {
+  const html =
+    '<a href="https://a.test/Guide_(v2)">x</a> <a href="https://a.test/c?items[]=4&amp;b=1">y</a>' +
+    ' [Guide](https://b.test/Guide_(v2)) (see https://b.test/page). https://b.test.evil.test/' +
+    ' &lt;https://b.test/auto&gt;' +
+    ' [Home](https://shop.test)[Offers](https://shop.test/sale_(b))[https://shop.test/c](https://shop.test/d)' +
+    ' https://b.test/?to=https://nested.test/' +
+    ' [Menu](https://shop.test/café) https://shop.test/thé.'
+  for (const url of [
+    'https://a.test/Guide_(v2)',
+    'https://a.test/c?items[]=4&b=1',
+    'https://b.test/Guide_(v2)',
+    'https://b.test/page',
+    'https://b.test/auto',
+    'https://shop.test',
+    'https://shop.test/sale_(b)',
+    'https://shop.test/d',
+    'https://shop.test/caf%C3%A9',
+    'https://shop.test/th%C3%A9',
+  ]) {
+    assert.isTrue(occursIn(html, url), url)
+  }
+  for (const url of [
+    'https://b.test',
+    'https://b.test/pa',
+    'https://a.test/c',
+    'https://c.test/',
+    'https://shop.test/sale_',
+    'https://nested.test/',
+    'https://shop.test/caf%C3%A8',
+  ]) {
+    assert.isFalse(occursIn(html, url), url)
+  }
 })

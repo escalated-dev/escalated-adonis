@@ -1,4 +1,4 @@
-import { agentCanAccessTicket } from '../support/ticket_access.js'
+import { agentCanTakeTicket, ticketTaker, withoutTicketAccess } from '../support/ticket_access.js'
 import { DateTime } from 'luxon'
 import { createHash, randomBytes } from 'node:crypto'
 import { grantTtlMinutes } from '../support/guest_access.js'
@@ -10,6 +10,7 @@ import ChatRoutingService from './chat_routing_service.js'
 import type { ChatSessionStatus } from '../models/chat_session.js'
 import { ESCALATED_EVENTS } from '../events/index.js'
 import type { TicketStatus } from '../types.js'
+import { affectedRows } from '../support/two_factor.js'
 import type { UserId } from '../helpers/user_id_column.js'
 
 /** Chat tokens are stored as their SHA-256, like guest grants. */
@@ -105,24 +106,35 @@ export default class ChatSessionService {
   }
 
   /**
-   * Assign an agent to a chat session.
+   * Assign an agent to a waiting chat session. Of two agents accepting
+   * together, one gets it; the other is told with a 409.
    */
   async assignAgent(sessionId: number, agentId: UserId): Promise<ChatSession> {
     const session = await ChatSession.findOrFail(sessionId)
-    if (!(await agentCanAccessTicket(agentId, { id: session.ticketId })))
+    if (!(await agentCanTakeTicket(agentId, { id: session.ticketId })))
       throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
-    session.agentId = agentId
-    session.status = 'active'
-    session.acceptedAt = DateTime.now()
-    session.lastActivityAt = DateTime.now()
-    await session.save()
+    // The chat and its ticket together, so a failed write leaves the chat waiting.
+    const ticket = await ChatSession.transaction(async (trx) => {
+      // One statement, so the check and the claim cannot be split by another agent.
+      const claimed = await ChatSession.query({ client: trx })
+        .where('id', session.id)
+        .where('status', 'waiting')
+        .update({ status: 'active', agent_id: agentId })
+      if (affectedRows(claimed) === 0)
+        throw Object.assign(new Error('This chat is no longer waiting.'), { status: 409 })
+      session.useTransaction(trx)
+      await session.refresh()
+      session.acceptedAt = DateTime.now()
+      session.lastActivityAt = DateTime.now()
+      await session.save()
 
-    // Also assign the ticket
-    const ticket = await Ticket.findOrFail(session.ticketId)
-    ticket.assignedTo = agentId
-    ticket.status = 'in_progress'
-    ticket.ticketStatusId = null
-    await ticket.save()
+      const assigned = await Ticket.findOrFail(session.ticketId, { client: trx })
+      assigned.assignedTo = agentId
+      assigned.status = 'in_progress'
+      assigned.ticketStatusId = null
+      await assigned.save()
+      return assigned
+    })
 
     await emitter.emit(ESCALATED_EVENTS.TICKET_ASSIGNED, {
       ticket,
@@ -131,6 +143,20 @@ export default class ChatSessionService {
     await emitter.emit(ESCALATED_EVENTS.CHAT_ASSIGNED, { ticket, sessionId: session.id, agentId })
 
     return session.refresh()
+  }
+
+  /**
+   * Give a waiting chat to the agent routing picked. False when an agent
+   * accepted it first.
+   */
+  async routeTo(sessionId: number, agentId: UserId): Promise<boolean> {
+    try {
+      await this.assignAgent(sessionId, agentId)
+      return true
+    } catch (error) {
+      if ((error as { status?: number }).status === 409) return false
+      throw error
+    }
   }
 
   /**
@@ -164,67 +190,99 @@ export default class ChatSessionService {
     _causer?: any,
     options: { departmentId?: number | null } = {}
   ): Promise<ChatSession> {
-    const session = await ChatSession.findOrFail(sessionId)
-    const previousAgentId = session.agentId
+    const { ticketId } = await ChatSession.findOrFail(sessionId)
     const toAgentId = newAgentId === undefined || newAgentId === '' ? null : newAgentId
     const toDepartmentId = options.departmentId ?? null
 
     if (toAgentId === null && toDepartmentId === null)
       throw Object.assign(new Error('Provide an agent or a department'), { status: 400 })
-    if (toAgentId !== null && !(await agentCanAccessTicket(toAgentId, { id: session.ticketId })))
-      throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
+    const canTake = toAgentId === null ? null : await ticketTaker(toAgentId)
 
     // As escalated-laravel's ChatSessionService::transferChat: an agent takes
     // the chat and its ticket; a department takes the ticket, and without an
-    // agent the chat goes back to the queue and is routed again.
-    const ticket = await Ticket.findOrFail(session.ticketId)
-    if (toDepartmentId !== null) {
-      ticket.departmentId = toDepartmentId
-      session.departmentId = toDepartmentId
-    }
-    if (toAgentId !== null) {
-      session.agentId = toAgentId
-      ticket.assignedTo = toAgentId
-    } else {
-      session.agentId = null
-      session.status = 'waiting'
-      ticket.assignedTo = null
-    }
-    session.lastActivityAt = DateTime.now()
-    await session.save()
-    await ticket.save()
+    // agent the chat goes back to the queue and is routed again. Both are saved
+    // together, so nobody accepts the chat before its ticket is free.
+    const { session, ticket, previousAgentId, accepted } = await ChatSession.transaction(
+      async (trx) => {
+        const chat = await ChatSession.query({ client: trx })
+          .where('id', sessionId)
+          .forUpdate()
+          .firstOrFail()
+        const moved = await Ticket.findOrFail(ticketId, { client: trx })
+        const previous = chat.agentId
+        if (toDepartmentId !== null) {
+          moved.departmentId = toDepartmentId
+          chat.departmentId = toDepartmentId
+        }
+        // Against the department the ticket ends up in.
+        if (canTake && !(await canTake(moved, moved.departmentId, trx)))
+          throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
+        const accepts = toAgentId !== null && chat.status === 'waiting'
+        if (toAgentId === null) {
+          chat.status = 'waiting'
+        } else if (accepts) {
+          // Accepted for the agent, as assignAgent() does.
+          chat.status = 'active'
+          chat.acceptedAt = DateTime.now()
+          moved.status = 'in_progress'
+          moved.ticketStatusId = null
+        }
+        chat.agentId = toAgentId
+        moved.assignedTo = toAgentId
+        chat.lastActivityAt = DateTime.now()
+        await chat.save()
+        await moved.save()
+        return { session: chat, ticket: moved, previousAgentId: previous, accepted: accepts }
+      }
+    )
 
-    if (toAgentId !== null) {
-      await emitter.emit(ESCALATED_EVENTS.TICKET_ASSIGNED, {
+    // The ticket may have left the departments the caller sees; what follows a
+    // completed transfer must not depend on that.
+    return withoutTicketAccess(async () => {
+      if (toAgentId !== null) {
+        await emitter.emit(ESCALATED_EVENTS.TICKET_ASSIGNED, {
+          ticket,
+          agentId: toAgentId,
+        })
+        if (accepted) {
+          await emitter.emit(ESCALATED_EVENTS.CHAT_ASSIGNED, {
+            ticket,
+            sessionId: session.id,
+            agentId: toAgentId,
+          })
+        }
+      }
+
+      if (previousAgentId) {
+        await emitter.emit(ESCALATED_EVENTS.TICKET_UNASSIGNED, {
+          ticket,
+          previousAgentId,
+        })
+      }
+
+      await emitter.emit(ESCALATED_EVENTS.CHAT_TRANSFERRED, {
         ticket,
-        agentId: toAgentId,
+        sessionId: session.id,
+        fromAgentId: previousAgentId ?? null,
+        toAgentId,
+        toDepartmentId,
       })
-    }
 
-    if (previousAgentId) {
-      await emitter.emit(ESCALATED_EVENTS.TICKET_UNASSIGNED, {
-        ticket,
-        previousAgentId,
-      })
-    }
+      if (toAgentId === null) {
+        try {
+          const routed = await new ChatRoutingService().findAvailableAgent({
+            ticketId: ticket.id,
+            departmentId: toDepartmentId,
+          })
+          if (routed) await this.routeTo(session.id, routed)
+        } catch (error) {
+          // The transfer is done: the chat waits in its new department.
+          console.warn('[Escalated] chat could not be routed:', (error as Error).message)
+        }
+      }
 
-    await emitter.emit(ESCALATED_EVENTS.CHAT_TRANSFERRED, {
-      ticket,
-      sessionId: session.id,
-      fromAgentId: previousAgentId ?? null,
-      toAgentId,
-      toDepartmentId,
+      return session.refresh()
     })
-
-    if (toAgentId === null) {
-      const routed = await new ChatRoutingService().findAvailableAgent({
-        ticketId: ticket.id,
-        departmentId: toDepartmentId,
-      })
-      if (routed) await this.assignAgent(session.id, routed)
-    }
-
-    return session.refresh()
   }
 
   /**

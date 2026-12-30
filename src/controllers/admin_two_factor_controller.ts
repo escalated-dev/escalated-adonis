@@ -61,6 +61,14 @@ export default class AdminTwoFactorController {
       return ctx.response.redirect().back()
     }
 
+    if (!this.service.canEncrypt()) {
+      ctx.session.flash(
+        'error',
+        'Two-factor authentication needs an application key. Set APP_KEY (or ESCALATED_APP_KEY).'
+      )
+      return ctx.response.redirect().back()
+    }
+
     // Drop any previous unconfirmed setup for this user.
     await TwoFactor.query().where('user_id', user.id).whereNull('confirmed_at').delete()
 

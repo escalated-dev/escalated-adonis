@@ -925,6 +925,20 @@
     "handler": "SsoController#samlAcs"
   },
   {
+    "name": "escalated.sso.complete",
+    "pattern": "/support/sso/complete",
+    "methods": ["GET", "HEAD"],
+    "middleware": [
+      "router:@adonisjs/core/bodyparser_middleware",
+      "router:@adonisjs/session/session_middleware",
+      "router:InertiaStandIn",
+      "router:CsrfStandIn",
+      "router:../src/middleware/inertia_error_page.js",
+      "ensureFeatureEnabled({\"feature\":\"sso\"})"
+    ],
+    "handler": "SsoController#complete"
+  },
+  {
     "name": "escalated.sso.oauth.callback",
     "pattern": "/support/sso/oauth/callback",
     "methods": ["GET", "HEAD"],

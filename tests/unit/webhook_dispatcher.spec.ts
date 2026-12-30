@@ -2,6 +2,7 @@ import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { gzipSync } from 'node:zlib'
 import {
   WEBHOOK_EVENTS,
   ESCALATED_EVENT_WEBHOOK_MAP,
@@ -255,6 +256,109 @@ describe('deliverWebhook — real HTTP round-trip', () => {
       'be303dbf5318c010b1cc2b25255c9705814ffb85731d79eeb665be571f6715df'
     )
     assert.equal(last.body, body)
+  })
+
+  it('connects to the checked addresses, without looking the name up again', async () => {
+    nextStatus = 302
+    nextBody = 'elsewhere'
+    const { port } = server.address() as AddressInfo
+    const result = await deliverWebhook(
+      `http://hooks.example.invalid:${port}/pinned?a=1`,
+      '{"é":1}',
+      { 'Content-Type': 'application/json' },
+      5000,
+      ['127.0.0.1']
+    )
+    assert.deepEqual(result, { status: 302, body: 'elsewhere' })
+    const last = received.at(-1)!
+    assert.equal(last.url, '/pinned?a=1')
+    assert.equal(last.headers.host, `hooks.example.invalid:${port}`)
+    assert.equal(last.body, '{"é":1}')
+  })
+
+  it('reads no more of a response than it keeps, and none when not asked to', async () => {
+    // Answers without end.
+    const endless = createServer((_req, res) => {
+      res.writeHead(200)
+      const timer = setInterval(() => res.write('x'.repeat(4096)), 5)
+      res.on('close', () => clearInterval(timer))
+    })
+    await new Promise<void>((resolve) => endless.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(endless.address() as AddressInfo).port}/`
+    try {
+      for (const addresses of [undefined, ['127.0.0.1']]) {
+        const kept = await deliverWebhook(url, '{}', {}, 3000, addresses)
+        assert.deepEqual([kept.status, kept.body.length], [200, 8000])
+        const none = await deliverWebhook(url, '{}', {}, 3000, addresses, false)
+        assert.deepEqual(none, { status: 200, body: '' })
+      }
+    } finally {
+      endless.closeAllConnections()
+      await new Promise<void>((resolve) => endless.close(() => resolve()))
+    }
+  })
+
+  it('counts an answer whose body is encoded, or breaks off', async () => {
+    const encodings: (string | undefined)[] = []
+    const odd = createServer((req, res) => {
+      encodings.push(req.headers['accept-encoding'] as string)
+      if (req.url === '/gzip') {
+        res.writeHead(200, { 'Content-Encoding': 'gzip' })
+        res.end(gzipSync('received'))
+      } else {
+        res.writeHead(200, { 'Content-Length': '100' })
+        res.write('part')
+        setTimeout(() => res.destroy(), 50)
+      }
+    })
+    await new Promise<void>((resolve) => odd.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(odd.address() as AddressInfo).port}`
+    try {
+      const gzip = await deliverWebhook(`${url}/gzip`, '{}', {}, 3000, ['127.0.0.1'])
+      assert.deepEqual(gzip, { status: 200, body: '' })
+      assert.deepEqual(encodings, ['identity'])
+      const broken = await deliverWebhook(`${url}/broken`, '{}', {}, 3000, ['127.0.0.1'])
+      assert.equal(broken.status, 200)
+    } finally {
+      await new Promise<void>((resolve) => odd.close(() => resolve()))
+    }
+    assert.equal(truncateResponseBody('a\0b'), 'ab')
+  })
+
+  it('fails at once on an answer that switches protocols', async () => {
+    let closed: Promise<void> | undefined
+    const switching = createServer()
+    switching.on('connection', (socket) => {
+      closed = new Promise((resolve) => socket.on('close', () => resolve()))
+      socket.on('error', () => {})
+      socket.once('data', () => {
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'
+        )
+      })
+    })
+    await new Promise<void>((resolve) => switching.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(switching.address() as AddressInfo).port}/`
+    try {
+      const pending = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error('still pending')), 5000).unref()
+      })
+      const delivery = deliverWebhook(url, '{}', {}, 3000, ['127.0.0.1'])
+      await assert.rejects(Promise.race([delivery, pending]), /101/)
+      await closed
+    } finally {
+      switching.closeAllConnections()
+      await new Promise<void>((resolve) => switching.close(() => resolve()))
+    }
+  })
+
+  it('reads the protocol as the URL parser does', async () => {
+    // Nothing speaks TLS there, so the request fails after it was sent as HTTPS.
+    const { port } = server.address() as AddressInfo
+    await assert.rejects(
+      deliverWebhook(` https://hooks.example.invalid:${port}/`, '{}', {}, 5000, ['127.0.0.1']),
+      (error: any) => error.code !== 'ERR_INVALID_PROTOCOL'
+    )
   })
 
   it('returns a non-2xx status without throwing', async () => {

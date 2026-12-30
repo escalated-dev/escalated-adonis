@@ -47,7 +47,7 @@ export default class User implements TestUser {
 
   /**
    * The slices of a Lucid query Escalated uses: SSO matching an email
-   * case-insensitively (`query().whereRaw('LOWER(email) = ?', [email]).first()`)
+   * case-insensitively (`query().whereRaw('LOWER(email) = ?', [email]).limit(2)`)
    * and Admin > Users listing a page of users
    * (`query().where(...).orderBy(...).paginate(page, perPage)`, in id order).
    */
@@ -66,6 +66,11 @@ export default class User implements TestUser {
       },
       async first() {
         return allUsers().find((user) => user.email.toLowerCase() === email) ?? null
+      },
+      async limit(count: number) {
+        return allUsers()
+          .filter((user) => user.email.toLowerCase() === email)
+          .slice(0, count)
       },
       async paginate(page: number, perPage: number) {
         const users = [...allUsers()].sort((a, b) => a.id - b.id)

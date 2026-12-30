@@ -12,6 +12,7 @@ import NewsletterPlanner from '../services/newsletter/newsletter_planner.js'
 import NewsletterPermissionService from '../services/newsletter/newsletter_permission_service.js'
 import NewsletterRenderer from '../services/newsletter/newsletter_renderer.js'
 import { redirectToRoute } from '../support/routing.js'
+import { affectedRows } from '../support/two_factor.js'
 import {
   assertEmail,
   assertOneOf,
@@ -74,13 +75,12 @@ export default class AdminNewsletterController {
         }
       }
 
-      const newsletter = await Newsletter.create({
-        ...data,
-        createdBy: userIdFromAuth(ctx.auth.user) as number | null,
-      })
-
+      const newsletter = new Newsletter()
+      const attributes = { ...data, createdBy: userIdFromAuth(ctx.auth.user) as number | null }
       if (data.status === 'sending') {
-        await this.planner.plan(newsletter)
+        await this.planner.plan(newsletter, attributes)
+      } else {
+        await newsletter.merge(attributes).save()
       }
 
       redirectToRoute(ctx.response, 'escalated.admin.newsletters.show', {
@@ -202,9 +202,7 @@ export default class AdminNewsletterController {
 
     try {
       const newsletter = await this.findNewsletter(Number(ctx.params.newsletter))
-      if (!['draft', 'scheduled'].includes(newsletter.status)) {
-        abort422('Only drafts and scheduled newsletters can be edited')
-      }
+      this.requireEditable(newsletter)
 
       return getRenderer().render(ctx, 'Escalated/Admin/Newsletters/Edit', {
         ...(await this.composeProps()),
@@ -220,16 +218,30 @@ export default class AdminNewsletterController {
 
     try {
       const newsletter = await this.findNewsletter(Number(ctx.params.newsletter))
+      this.requireEditable(newsletter)
       const data = await this.validateForm(ctx.request.all())
-      if (['scheduled', 'sending'].includes(data.status)) {
+      // A scheduled newsletter goes out as it stands, so changing one is as good
+      // as sending it.
+      if (newsletter.status !== 'draft' || ['scheduled', 'sending'].includes(data.status)) {
         if (!(await this.permissions.require(ctx, 'newsletters.send'))) return
       }
 
-      newsletter.merge(data)
-      await newsletter.save()
-
+      // Compared again as it is saved: it may have been scheduled or started
+      // sending since it was loaded.
+      const changed = 'This newsletter has changed. Reload it and try again.'
       if (data.status === 'sending') {
-        await this.planner.plan(newsletter)
+        if (!(await this.planner.plan(newsletter, data))) abort422(changed)
+      } else {
+        await Newsletter.transaction(async (trx) => {
+          const locked = await Newsletter.query({ client: trx })
+            .where('id', newsletter.id)
+            .forUpdate()
+            .first()
+          if (!locked || locked.status !== newsletter.status) abort422(changed)
+          // The row as it is now, so the whole form is saved over any edit
+          // made since it was loaded.
+          await locked.merge(data).save()
+        })
       }
 
       redirectToRoute(ctx.response, 'escalated.admin.newsletters.show', {
@@ -245,13 +257,21 @@ export default class AdminNewsletterController {
 
     try {
       const newsletter = await this.findNewsletter(Number(ctx.params.newsletter))
-      if (newsletter.status !== 'draft') {
-        abort422('Only drafts can be deleted')
-      }
-      await newsletter.delete()
+      // In the delete itself: it may have started sending since it was loaded.
+      const deleted = await Newsletter.query()
+        .where('id', newsletter.id)
+        .where('status', 'draft')
+        .delete()
+      if (affectedRows(deleted) === 0) abort422('Only drafts can be deleted')
       redirectToRoute(ctx.response, 'escalated.admin.newsletters.index')
     } catch (error) {
       return this.handleValidation(ctx, error)
+    }
+  }
+
+  private requireEditable(newsletter: Newsletter): void {
+    if (!['draft', 'scheduled'].includes(newsletter.status)) {
+      abort422('Only drafts and scheduled newsletters can be edited')
     }
   }
 

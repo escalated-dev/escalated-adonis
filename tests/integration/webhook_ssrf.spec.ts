@@ -205,4 +205,46 @@ test.group('Outbound webhook destinations', (group) => {
 
     assert.deepEqual(received, [])
   })
+
+  test('a delivery log that cannot be written stops neither retries nor other webhooks', async ({
+    assert,
+  }) => {
+    const { default: WebhookDispatcher } = await import('../../src/services/webhook_dispatcher.js')
+    const retried: string[] = []
+    class Dispatcher extends WebhookDispatcher {
+      protected retryLater(webhook: any) {
+        retried.push(webhook.url)
+      }
+    }
+    const sent: string[] = []
+    const server = createServer((req, res) => {
+      sent.push(req.url ?? '')
+      res.writeHead(req.url === '/down' ? 503 : 200).end()
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    await storedWebhook(`${url}/down`)
+    await storedWebhook(`${url}/up`)
+
+    try {
+      for (const operation of ['UPDATE', 'INSERT']) {
+        sent.length = 0
+        retried.length = 0
+        await running.db.rawQuery(
+          `CREATE TRIGGER refuse_log BEFORE ${operation} ON escalated_webhook_deliveries BEGIN SELECT RAISE(ABORT, 'refused'); END`
+        )
+        try {
+          await withWebhookConfig({ allowPrivateUrls: true }, () =>
+            new Dispatcher().dispatch('ticket.created', { ticket: { id: 1 } })
+          )
+        } finally {
+          await running.db.rawQuery('DROP TRIGGER refuse_log')
+        }
+        assert.deepEqual(sent, ['/down', '/up'], operation)
+        assert.deepEqual(retried, [`${url}/down`], operation)
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
 })

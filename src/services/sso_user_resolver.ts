@@ -39,7 +39,14 @@ export default class SsoUserResolver {
         'Escalated SSO: the user model has no query(); set sso.findUserByEmail in config/escalated.ts.'
       )
     }
-    return (await User.query().whereRaw('LOWER(email) = ?', [email.toLowerCase()]).first()) ?? null
+    const users = await User.query().whereRaw('LOWER(email) = ?', [email.toLowerCase()]).limit(2)
+    // Picking one of them would sign the person in as whichever comes first.
+    if (users.length > 1) {
+      throw new SsoValidationError(
+        `SSO refused: more than one user has the email ${email} in different letter case.`
+      )
+    }
+    return users[0] ?? null
   }
 
   protected async create(identity: SsoIdentity): Promise<any> {

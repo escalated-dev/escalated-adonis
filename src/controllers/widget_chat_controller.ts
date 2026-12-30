@@ -125,15 +125,20 @@ export default class WidgetChatController {
     await quietly(() => seeTicketCustomer(ticket))
 
     // Attempt auto-assignment
-    const agentId = await this.routingService.findAvailableAgent({
-      ticketId: ticket.id,
-      departmentId,
-      metadata,
-    })
-
-    if (agentId) {
-      await this.chatService.assignAgent(session.id, agentId)
+    try {
+      const routed = await this.routingService.findAvailableAgent({
+        ticketId: ticket.id,
+        departmentId,
+        metadata,
+      })
+      if (routed) await this.chatService.routeTo(session.id, routed)
+    } catch (failure) {
+      // The chat exists and its code is spent: the visitor needs the token.
+      console.warn('[Escalated] chat could not be routed:', (failure as Error).message)
     }
+    // An agent may have accepted it first, and even ended it.
+    await session.refresh()
+    const { agentId, status } = session
 
     const names = new AgentNames()
     const visitorName = guestName(session, ticket)
@@ -152,7 +157,7 @@ export default class WidgetChatController {
       visitor_token: visitorToken,
       // The token stops working after this; the visitor starts a new chat.
       expires_at: visitorTokenExpiresAt.toISO(),
-      status: agentId ? 'active' : 'waiting',
+      status,
       agent_name: agentName,
       messages: firstReply ? [await serializeMessage(firstReply, session, visitorName, names)] : [],
       agent: agentName ? { name: agentName } : null,

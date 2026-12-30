@@ -3,6 +3,7 @@ import logger from '@adonisjs/core/services/logger'
 import { getConfig } from '../helpers/config.js'
 import { adminBasePath } from '../support/embed.js'
 import SsoService, { SsoValidationError, type SsoProvider } from '../services/sso_service.js'
+import SsoHandoff from '../services/sso_handoff.js'
 import SsoUserResolver from '../services/sso_user_resolver.js'
 import TwoFactorSession from '../support/two_factor_session.js'
 import {
@@ -10,6 +11,7 @@ import {
   ssoConfig,
   ssoJwtCallbackUrl,
   ssoRoutePrefix,
+  ssoCompleteUrl,
   type SsoIdentity,
 } from '../support/sso.js'
 
@@ -26,6 +28,7 @@ const INTENDED = 'escalated.sso.intended'
  * GET      {prefix}/sso/login          escalated.sso.login
  * GET      {prefix}/sso/saml/metadata  escalated.sso.saml.metadata
  * POST     {prefix}/sso/saml/acs       escalated.sso.saml.acs
+ * GET      {prefix}/sso/complete       escalated.sso.complete
  * GET      {prefix}/sso/oauth/callback escalated.sso.oauth.callback
  * GET|POST {prefix}/sso/jwt/callback   escalated.sso.jwt.callback
  *
@@ -35,6 +38,7 @@ const INTENDED = 'escalated.sso.intended'
 export default class SsoController {
   protected sso = new SsoService()
   protected users = new SsoUserResolver()
+  protected handoff = new SsoHandoff(this.sso)
 
   async login(ctx: HttpContext) {
     const provider = await this.sso.getProvider()
@@ -43,10 +47,11 @@ export default class SsoController {
     const intended = ctx.request.input('intended')
     try {
       switch (provider) {
-        case 'saml':
-          return ctx.response
-            .redirect()
-            .toPath(await this.sso.samlLoginUrl(isLocalPath(intended) ? intended : undefined))
+        case 'saml': {
+          const start = await this.sso.samlStart(isLocalPath(intended) ? intended : undefined)
+          this.handoff.start(ctx, start.requestId)
+          return ctx.response.redirect().toPath(start.url)
+        }
         case 'oauth': {
           const start = await this.sso.oauthStart()
           ctx.session.put(OAUTH_STATE, start.state)
@@ -72,11 +77,34 @@ export default class SsoController {
   async samlAcs(ctx: HttpContext) {
     if (!(await this.requireProvider(ctx, 'saml'))) return
     const relayState = ctx.request.input('RelayState')
-    return this.signIn(
-      ctx,
-      () => this.sso.validateSamlAssertion(String(ctx.request.input('SAMLResponse') ?? '')),
-      isLocalPath(relayState) ? relayState : undefined
-    )
+    const destination = isLocalPath(relayState) ? relayState : undefined
+
+    let answer: Awaited<ReturnType<SsoService['samlAnswer']>>
+    try {
+      answer = await this.sso.samlAnswer(String(ctx.request.input('SAMLResponse') ?? ''))
+    } catch (error) {
+      return this.refuse(ctx, error)
+    }
+
+    // Without a request ID the IdP started the sign-in, which passes validation
+    // only when sso.allowIdpInitiated is on.
+    const { identity, requestId } = answer
+    if (requestId === null) return this.signIn(ctx, async () => identity, destination)
+
+    const token = await this.handoff.seal(requestId, identity, destination)
+    ctx.response.header('Cache-Control', 'no-store')
+    return ctx.response.redirect().toPath(`${ssoCompleteUrl()}?token=${encodeURIComponent(token)}`)
+  }
+
+  /** The second half of a SAML sign-in, in the browser that started it. */
+  async complete(ctx: HttpContext) {
+    if (!(await this.requireProvider(ctx, 'saml'))) return
+    try {
+      const { identity, destination } = await this.handoff.open(ctx, ctx.request.input('token'))
+      return await this.signIn(ctx, async () => identity, destination)
+    } catch (error) {
+      return this.refuse(ctx, error)
+    }
   }
 
   async oauthCallback(ctx: HttpContext) {

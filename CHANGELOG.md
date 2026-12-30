@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+### Security
+
+- With roles and permissions on, internal notes sent through the API need `reply.create_internal`, and a macro needs the permission of each of its actions.
+- With roles and permissions on, setting a custom status in the solved category needs `ticket.close`, on its own, in bulk and in a macro.
+- API tokens can only be given to staff. With roles and permissions on, the owner may not have permissions that the person creating the token lacks.
+- Only draft and scheduled newsletters can be edited, and changing a scheduled one needs `newsletters.send`.
+- SAML sign-in finishes only in the browser that started it.
+- SSO refuses an email address that fits more than one user in different letter case.
+- Two-factor secrets are no longer encrypted with a built-in key when the application has no key. Enrolling asks for an application key instead.
+- Import credentials are no longer encrypted with a built-in key when the application has no key. Connecting to a source asks for one instead.
+- Inbound email HTML keeps only known-safe elements and attributes.
+- Customer and guest ticket pages receive only the fields they show.
+- Purging a ticket also removes the stored copies of its inbound email.
+- Newsletter click links are signed and only redirect to a link in the newsletter.
+- Webhooks connect to the address that was checked instead of looking the host name up again.
+- Tickets and chats can only be given to staff who can see the ticket. Assigning a ticket to nobody unassigns it.
+- A note can only be pinned through its own ticket.
+- Agent replies by email are refused when the From header does not name exactly one sender.
+- CSV exports write text that starts like a formula as plain text.
+
+### Fixed
+
+- A due newsletter is planned once when several servers run the scheduler, and not when it was edited meanwhile.
+- A newsletter paused after too many bounces is no longer mailed, and overlapping runs of the dispatcher do not mail the same recipient twice.
+- Of two agents accepting the same chat, one gets it. The other gets a 409.
+- Knowledge base feedback counts once per reader and article. The memory of who voted is per server process and is lost on restart.
+
+### Upgrading
+
+- Set `APP_KEY` (or `ESCALATED_APP_KEY`) if two-factor authentication or imports are used without it. Existing enrolments and stored import credentials stay readable.
+- SAML sign-in needs the new `{prefix}/sso/complete` route. It is registered with the other SSO routes. The browser must accept a cookie from the site.
+- Newsletter links that were already sent keep working when their address occurs in the newsletter. Others show a short page.
+- Escalation rules that assign to someone who is not staff no longer assign, and log a warning. With roles and permissions on, check that roles which run macros have the permission of each action.
+- Purging does not reach inbound email copies of tickets that were purged earlier. They no longer refer to a ticket. Remove them from `escalated_inbound_emails` by hand if needed.
+- Custom customer and guest pages receive only the fields of the shared pages.
+
 ## [0.7.20] - 2026-12-30
 
 ### Changed
