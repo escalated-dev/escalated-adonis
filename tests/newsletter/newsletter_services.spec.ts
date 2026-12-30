@@ -68,6 +68,7 @@ test.group('NewsletterRenderer', () => {
   })
 
   test('rewrites links and injects pixel when tracking enabled', ({ assert }) => {
+    process.env.APP_KEY ??= 'test-application-key-of-32-chars!'
     const renderer = new NewsletterRenderer({
       baseUrl: 'http://localhost',
       trackingEnabled: true,
@@ -78,6 +79,25 @@ test.group('NewsletterRenderer', () => {
     assert.include(html, '/escalated/n/c/tok')
     assert.notInclude(html, 'https://example.com')
     assert.include(html, '/escalated/n/o/tok.gif')
+  })
+
+  test('leaves links direct when there is no key to sign them with', async ({ assert }) => {
+    const { default: app } = await import('@adonisjs/core/services/app')
+    const { APP_KEY: key, ESCALATED_APP_KEY: other } = process.env
+    const configured = app?.config?.get('app.appKey', undefined)
+    delete process.env.APP_KEY
+    delete process.env.ESCALATED_APP_KEY
+    app?.config?.set('app.appKey', undefined)
+    try {
+      const html = new NewsletterRenderer({
+        markdownToHtml: () => '<a href="https://example.com/page">link</a>',
+      }).render(deliveryShape() as any)
+      assert.include(html, '<a href="https://example.com/page">')
+    } finally {
+      if (key !== undefined) process.env.APP_KEY = key
+      if (other !== undefined) process.env.ESCALATED_APP_KEY = other
+      app?.config?.set('app.appKey', configured)
+    }
   })
 
   test('strips javascript: links instead of proxying', ({ assert }) => {

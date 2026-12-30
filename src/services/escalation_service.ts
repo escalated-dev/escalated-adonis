@@ -125,9 +125,11 @@ export default class EscalationService {
           break
         }
         case 'assign_to': {
+          // A rule without an agent does not unassign the ticket.
+          if ((actionValue ?? '') === '') break
           const assignmentService = await this.getAssignmentService()
           try {
-            await assignmentService.assign(ticket, Number(actionValue))
+            await assignmentService.assign(ticket, actionValue)
           } catch (error) {
             // Not staff any more, or cannot see the ticket: the rule's other
             // actions and the other tickets still go ahead.

@@ -19,8 +19,14 @@ export default class NewsletterPlanner {
    * another server took it, or it was edited since it was loaded.
    */
   async planDue(newsletter: Newsletter): Promise<boolean> {
-    return this.start(newsletter, {}, (query) =>
-      query.where('status', 'scheduled').where('scheduled_at', '<=', DateTime.now().toSQL()!)
+    const loaded = await Newsletter.find(newsletter.id)
+    if (!loaded) return false
+    return this.start(
+      newsletter,
+      {},
+      (query) =>
+        query.where('status', 'scheduled').where('scheduled_at', '<=', DateTime.now().toSQL()!),
+      loaded
     )
   }
 
@@ -41,12 +47,21 @@ export default class NewsletterPlanner {
   private async start(
     newsletter: Newsletter,
     changes: Partial<Newsletter>,
-    still: (query: any) => any
+    still: (query: any) => any,
+    loaded?: Newsletter
   ): Promise<boolean> {
-    const targetListId = changes.targetListId ?? newsletter.targetListId
+    const targetListId = changes.targetListId ?? (loaded ?? newsletter).targetListId
     const rows = await this.deliveries(await NewsletterList.findOrFail(targetListId))
 
     return Newsletter.transaction(async (trx) => {
+      if (loaded) {
+        // Edited while the recipients were read: the next run plans it afresh.
+        const locked = await Newsletter.query({ client: trx })
+          .where('id', loaded.id)
+          .forUpdate()
+          .first()
+        if (JSON.stringify(locked?.$attributes) !== JSON.stringify(loaded.$attributes)) return false
+      }
       if (newsletter.$isPersisted) {
         const claim = still(Newsletter.query({ client: trx }).where('id', newsletter.id))
         // The recipients were read from the list it had.

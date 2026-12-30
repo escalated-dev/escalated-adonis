@@ -110,9 +110,9 @@ test.group('EscalationService.evaluateRules() rule firing', () => {
   })
 
   test('routes an assign_to action through the assignment service', async ({ assert }) => {
-    const assignments: Array<{ ticket: any; agentId: number }> = []
+    const assignments: Array<{ ticket: any; agentId: any }> = []
     const fakeAssignmentService: any = {
-      assign: async (ticket: any, agentId: number) => {
+      assign: async (ticket: any, agentId: any) => {
         assignments.push({ ticket, agentId })
         return ticket
       },
@@ -122,7 +122,10 @@ test.group('EscalationService.evaluateRules() rule firing', () => {
       id: 2,
       name: 'Escalate to on-call',
       conditions: [{ field: 'sla_breached' }],
-      actions: [{ type: 'assign_to', value: '7' }],
+      actions: [
+        { type: 'assign_to', value: '' },
+        { type: 'assign_to', value: '0b9e7a52-6c1d-4f0e-9a55-3d1f2c7b8e10' },
+      ],
     }
     const ticket: any = { id: 42, status: 'open' }
 
@@ -141,7 +144,7 @@ test.group('EscalationService.evaluateRules() rule firing', () => {
     assert.equal(escalated, 1)
     assert.lengthOf(assignments, 1)
     assert.strictEqual(assignments[0].ticket, ticket)
-    assert.equal(assignments[0].agentId, 7)
+    assert.equal(assignments[0].agentId, '0b9e7a52-6c1d-4f0e-9a55-3d1f2c7b8e10')
   })
 
   test('does nothing when no tickets match any rule', async ({ assert }) => {

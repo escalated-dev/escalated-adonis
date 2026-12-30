@@ -553,6 +553,28 @@ test.group('Single sign-on', (group) => {
     assert.isTrue(acs.location?.startsWith(`${base}${SSO}/complete?token=`), acs.location!)
   })
 
+  test('SAML: without a public base URL the sign-in finishes on the same site', async ({
+    assert,
+  }) => {
+    await samlProvider()
+    const urls = { acsUrl: acsUrl(), spEntityId: metadataUrl() }
+    const { getConfig } = await import('../../src/helpers/config.js')
+    const config = getConfig() as any
+    const { appUrl } = config
+    const { APP_URL: env } = process.env
+    configure({ sso: true }, { ...urls, baseUrl: undefined })
+    delete config.appUrl
+    delete process.env.APP_URL
+    try {
+      const { requestId } = await startSaml(guest())
+      const acs = await postAcs(guest(), samlResponse(requestId))
+      assert.isTrue(acs.location?.startsWith(`${SSO}/complete?token=`), acs.location!)
+    } finally {
+      if (appUrl !== undefined) config.appUrl = appUrl
+      if (env !== undefined) process.env.APP_URL = env
+    }
+  })
+
   test('SAML: the page asked for is opened after the sign-in', async ({ assert }) => {
     await samlProvider()
     const client = guest()

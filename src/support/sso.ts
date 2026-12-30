@@ -91,22 +91,30 @@ export function ssoRoutePrefix(): string {
   return String(getConfig().routes?.prefix ?? 'support').replace(/^\/+|\/+$/g, '')
 }
 
-/** The public base URL, without a trailing slash. */
-export function ssoBaseUrl(): string {
+function configuredBaseUrl(): string | undefined {
   const configured =
     text(ssoConfig().baseUrl, 'ESCALATED_SSO_BASE_URL') ??
     (typeof (getConfig() as any).appUrl === 'string' && (getConfig() as any).appUrl !== ''
       ? (getConfig() as any).appUrl
       : undefined) ??
-    envString('APP_URL') ??
-    'http://localhost'
-  return String(configured).replace(/\/+$/, '')
+    envString('APP_URL')
+  return configured?.replace(/\/+$/, '')
+}
+
+/** The public base URL, without a trailing slash. */
+export function ssoBaseUrl(): string {
+  return configuredBaseUrl() ?? 'http://localhost'
 }
 
 /** An absolute URL for `{prefix}/sso/{path}`. */
-export function ssoUrl(path: string): string {
+export function ssoUrl(path: string, base = ssoBaseUrl()): string {
   const prefix = ssoRoutePrefix()
-  return `${ssoBaseUrl()}/${prefix ? `${prefix}/` : ''}sso/${path}`
+  return `${base}/${prefix ? `${prefix}/` : ''}sso/${path}`
+}
+
+/** Where a SAML sign-in finishes: on the same site when no public base URL is set. */
+export function ssoCompleteUrl(): string {
+  return ssoUrl('complete', configuredBaseUrl() ?? '')
 }
 
 export function ssoSpEntityId(): string {

@@ -145,8 +145,9 @@ export default class NewsletterRenderer {
         // Nothing to track for a preview, whose delivery is never saved.
         if (delivery.$isPersisted === false) return match
         const signature = clickSignature(delivery.trackingToken, href)
-        const signed = signature === null ? '' : `&amp;s=${signature}`
-        return `${prefix}${quote}${baseUrl}/escalated/n/c/${delivery.trackingToken}?u=${encoded}${signed}${quote}`
+        // Without a key the link cannot be signed, so it stays direct.
+        if (signature === null) return match
+        return `${prefix}${quote}${baseUrl}/escalated/n/c/${delivery.trackingToken}?u=${encoded}&amp;s=${signature}${quote}`
       }
     )
   }

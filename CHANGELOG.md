@@ -25,6 +25,7 @@
 ### Fixed
 
 - A due newsletter is planned once when several servers run the scheduler, and not when it was edited meanwhile.
+- A newsletter paused after too many bounces is no longer mailed, and overlapping runs of the dispatcher do not mail the same recipient twice.
 - Of two agents accepting the same chat, one gets it. The other gets a 409.
 - Knowledge base feedback counts once per reader and article. The memory of who voted is per server process and is lost on restart.
 

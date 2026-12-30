@@ -17,9 +17,12 @@ const NEWSLETTERS = '/support/admin/newsletters'
 
 test.group('Newsletters', (group) => {
   let running: TestApp
+  let sendMail: () => Promise<void> = async () => {}
 
   group.setup(async () => {
     running = await testApp({ escalated: { enableNewsletters: true, appUrl: 'http://help.test' } })
+    // The test app has no mail service.
+    running.app.container.bindValue('mail.manager' as any, { send: () => sendMail() } as any)
   })
 
   group.each.setup(() => () => setAccess(undefined))
@@ -329,8 +332,6 @@ test.group('Newsletters', (group) => {
       if (newsletter.id === broken.id) throw new Error('too many recipients')
       return planDue.call(this, newsletter)
     }
-    // The test app has no mail service; sending is not what this checks.
-    running.app.container.bindValue('mail.manager' as any, { send: async () => {} } as any)
     const ace = await running.app.container.make('ace')
     ace.ui.switchMode('raw')
     await ace.boot()
@@ -346,5 +347,78 @@ test.group('Newsletters', (group) => {
     assert.isTrue(
       ace.ui.logger.getLogs().some(({ message }) => message.includes('too many recipients'))
     )
+  })
+
+  test('a newsletter edited while its recipients are read is planned afresh', async ({
+    assert,
+  }) => {
+    const { default: Newsletter } = await import('../../src/models/newsletter/newsletter.js')
+    const { default: Planner } = await import('../../src/services/newsletter/newsletter_planner.js')
+    const { DateTime } = await import('luxon')
+    const newsletter = await createNewsletter({
+      status: 'scheduled',
+      scheduledAt: DateTime.now().minus({ minutes: 1 }),
+    })
+    const edit = {
+      resolveSendable: async () => {
+        await Newsletter.query().where('id', newsletter.id).update({ subject: 'Edited' })
+        return []
+      },
+    }
+    assert.isFalse(await new Planner(edit as any).planDue(newsletter))
+    await newsletter.refresh()
+    assert.equal(newsletter.status, 'scheduled')
+    assert.isTrue(await new Planner().planDue(newsletter))
+  })
+
+  test('only a newsletter being sent is mailed, once per recipient', async ({ assert }) => {
+    const { default: Contact } = await import('../../src/models/contact.js')
+    const { default: Delivery } = await import('../../src/models/newsletter/newsletter_delivery.js')
+    const { default: Dispatcher } =
+      await import('../../src/services/newsletter/newsletter_dispatcher.js')
+    const newsletter = await createNewsletter({ status: 'paused' })
+    for (const name of ['first', 'second']) {
+      const contact = await Contact.create({ email: `${name}@batch.test`, name } as any)
+      await Delivery.create({
+        newsletterId: newsletter.id,
+        contactId: contact.id,
+        emailAtSend: contact.email,
+        trackingToken: name.padEnd(40, 'x'),
+        status: 'pending',
+        isTest: false,
+        attemptCount: 0,
+        clicksCount: 0,
+      } as any)
+    }
+    const deliveries = () => Delivery.query().where('newsletter_id', newsletter.id).orderBy('id')
+    const statuses = async () => {
+      const rows = await deliveries()
+      return rows.map(({ status }) => status)
+    }
+
+    let mails = 0
+    sendMail = async () => {
+      if (++mails > 1) return
+      // The first mail takes so long that another run starts meanwhile, and
+      // takes what the first one claimed but did not send for stuck.
+      const [, second] = await deliveries()
+      await Delivery.query()
+        .where('id', second.id)
+        .where('status', 'queued')
+        .update({ claimed_at: '2020-01-01 00:00:00' })
+      await new Dispatcher().dispatchBatch()
+    }
+    try {
+      await new Dispatcher().dispatchBatch()
+      assert.equal(mails, 0)
+      assert.deepEqual(await statuses(), ['pending', 'pending'])
+
+      await newsletter.merge({ status: 'sending' }).save()
+      await new Dispatcher().dispatchBatch()
+      assert.equal(mails, 2)
+      assert.deepEqual(await statuses(), ['sent', 'sent'])
+    } finally {
+      sendMail = async () => {}
+    }
   })
 })

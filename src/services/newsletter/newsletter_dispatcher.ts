@@ -1,9 +1,9 @@
 import logger from '@adonisjs/core/services/logger'
-import db from '@adonisjs/lucid/services/db'
 import { DateTime } from 'luxon'
 import mail from '@adonisjs/mail/services/main'
 import Newsletter from '../../models/newsletter/newsletter.js'
 import NewsletterDelivery from '../../models/newsletter/newsletter_delivery.js'
+import { affectedRows } from '../../support/two_factor.js'
 import NewsletterRenderer, { type RendererOptions } from './newsletter_renderer.js'
 
 export interface DispatcherOptions {
@@ -42,29 +42,7 @@ export default class NewsletterDispatcher {
     }
 
     const claimLimit = Math.min(batchSize, allowance)
-    const pending = await db.transaction(async (trx) => {
-      const rows = await NewsletterDelivery.query({ client: trx })
-        .where('status', 'pending')
-        .where((query) => {
-          query
-            .whereNull('next_attempt_at')
-            .orWhere('next_attempt_at', '<=', DateTime.now().toSQL()!)
-        })
-        .orderBy('id', 'asc')
-        .limit(claimLimit)
-        .forUpdate()
-
-      if (rows.length === 0) return []
-
-      await NewsletterDelivery.query({ client: trx })
-        .whereIn(
-          'id',
-          rows.map((d) => d.id)
-        )
-        .update({ status: 'queued', claimed_at: DateTime.now().toSQL() })
-
-      return rows
-    })
+    const pending = await this.claimable().orderBy('id', 'asc').limit(claimLimit).select('id')
 
     if (pending.length === 0) {
       await this.finalizeCompletedNewsletters()
@@ -72,12 +50,27 @@ export default class NewsletterDispatcher {
       return
     }
 
+    // Claimed one at a time, right before it is sent: only one run gets it, and
+    // a slow batch does not hold claims that look stuck to the next run.
     for (const d of pending) {
-      await this.dispatchOne(d)
+      const claimed = await this.claimable()
+        .where('id', d.id)
+        .update({ status: 'queued', claimed_at: DateTime.now().toSQL() })
+      if (affectedRows(claimed) === 1) await this.dispatchOne(d)
     }
 
     await this.finalizeCompletedNewsletters()
     await this.checkAutoPauseAcrossActiveNewsletters()
+  }
+
+  /** Deliveries that are due, of newsletters being sent: not of a paused one. */
+  private claimable() {
+    return NewsletterDelivery.query()
+      .where('status', 'pending')
+      .whereIn('newsletter_id', Newsletter.query().where('status', 'sending').select('id'))
+      .where((query) => {
+        query.whereNull('next_attempt_at').orWhere('next_attempt_at', '<=', DateTime.now().toSQL()!)
+      })
   }
 
   private async dispatchOne(delivery: NewsletterDelivery): Promise<void> {

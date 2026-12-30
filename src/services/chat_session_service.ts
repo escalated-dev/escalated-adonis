@@ -190,35 +190,38 @@ export default class ChatSessionService {
     _causer?: any,
     options: { departmentId?: number | null } = {}
   ): Promise<ChatSession> {
-    const session = await ChatSession.findOrFail(sessionId)
-    const previousAgentId = session.agentId
+    const { ticketId } = await ChatSession.findOrFail(sessionId)
     const toAgentId = newAgentId === undefined || newAgentId === '' ? null : newAgentId
     const toDepartmentId = options.departmentId ?? null
 
     if (toAgentId === null && toDepartmentId === null)
       throw Object.assign(new Error('Provide an agent or a department'), { status: 400 })
-    if (toAgentId !== null && !(await agentCanTakeTicket(toAgentId, { id: session.ticketId })))
+    if (toAgentId !== null && !(await agentCanTakeTicket(toAgentId, { id: ticketId })))
       throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
 
     // As escalated-laravel's ChatSessionService::transferChat: an agent takes
     // the chat and its ticket; a department takes the ticket, and without an
-    // agent the chat goes back to the queue and is routed again.
-    const ticket = await Ticket.findOrFail(session.ticketId)
-    if (toDepartmentId !== null) {
-      ticket.departmentId = toDepartmentId
-      session.departmentId = toDepartmentId
-    }
-    if (toAgentId !== null) {
-      session.agentId = toAgentId
-      ticket.assignedTo = toAgentId
-    } else {
-      session.agentId = null
-      session.status = 'waiting'
-      ticket.assignedTo = null
-    }
-    session.lastActivityAt = DateTime.now()
-    await session.save()
-    await ticket.save()
+    // agent the chat goes back to the queue and is routed again. Both are saved
+    // together, so nobody accepts the chat before its ticket is free.
+    const { session, ticket, previousAgentId } = await ChatSession.transaction(async (trx) => {
+      const chat = await ChatSession.query({ client: trx })
+        .where('id', sessionId)
+        .forUpdate()
+        .firstOrFail()
+      const moved = await Ticket.findOrFail(ticketId, { client: trx })
+      const previous = chat.agentId
+      if (toDepartmentId !== null) {
+        moved.departmentId = toDepartmentId
+        chat.departmentId = toDepartmentId
+      }
+      if (toAgentId === null) chat.status = 'waiting'
+      chat.agentId = toAgentId
+      moved.assignedTo = toAgentId
+      chat.lastActivityAt = DateTime.now()
+      await chat.save()
+      await moved.save()
+      return { session: chat, ticket: moved, previousAgentId: previous }
+    })
 
     if (toAgentId !== null) {
       await emitter.emit(ESCALATED_EVENTS.TICKET_ASSIGNED, {

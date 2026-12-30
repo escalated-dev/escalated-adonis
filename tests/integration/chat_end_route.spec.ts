@@ -190,4 +190,40 @@ test.group('Chat end route', (group) => {
     const accepted = await accept()
     assert.equal(accepted.status, 200, accepted.text)
   })
+
+  test('a transfer whose ticket cannot be saved leaves the chat with its agent', async ({
+    assert,
+  }) => {
+    const { default: ChatSessionService } =
+      await import('../../src/services/chat_session_service.js')
+    const { default: Department } = await import('../../src/models/department.js')
+    const sessionId = await acceptedChat()
+    const { ticket } = await chatState(sessionId)
+    const department = await Department.create({
+      name: 'Transfers',
+      slug: `transfers-${sessionId}`,
+    } as any)
+    const transfer = () =>
+      new ChatSessionService().transfer(sessionId, null, undefined, {
+        departmentId: department.id,
+      })
+
+    await running.db.rawQuery(
+      `CREATE TRIGGER refuse_ticket BEFORE UPDATE ON escalated_tickets WHEN NEW.id = ${ticket.id} BEGIN SELECT RAISE(ABORT, 'refused'); END`
+    )
+    try {
+      await assert.rejects(async () => void (await transfer()))
+    } finally {
+      await running.db.rawQuery('DROP TRIGGER refuse_ticket')
+    }
+    const before = await chatState(sessionId)
+    assert.equal(before.session.status, 'active')
+    assert.equal(before.session.agentId, TEST_USERS.agent.id)
+
+    await transfer()
+    const after = await chatState(sessionId)
+    assert.equal(after.session.departmentId, department.id)
+    assert.equal(after.ticket.departmentId, department.id)
+    assert.equal(after.session.agentId, after.ticket.assignedTo)
+  })
 })
