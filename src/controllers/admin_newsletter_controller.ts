@@ -202,9 +202,7 @@ export default class AdminNewsletterController {
 
     try {
       const newsletter = await this.findNewsletter(Number(ctx.params.newsletter))
-      if (!['draft', 'scheduled'].includes(newsletter.status)) {
-        abort422('Only drafts and scheduled newsletters can be edited')
-      }
+      this.requireEditable(newsletter)
 
       return getRenderer().render(ctx, 'Escalated/Admin/Newsletters/Edit', {
         ...(await this.composeProps()),
@@ -220,13 +218,28 @@ export default class AdminNewsletterController {
 
     try {
       const newsletter = await this.findNewsletter(Number(ctx.params.newsletter))
+      this.requireEditable(newsletter)
       const data = await this.validateForm(ctx.request.all())
-      if (['scheduled', 'sending'].includes(data.status)) {
+      // A scheduled newsletter goes out as it stands, so changing one is as good
+      // as sending it.
+      if (newsletter.status !== 'draft' || ['scheduled', 'sending'].includes(data.status)) {
         if (!(await this.permissions.require(ctx, 'newsletters.send'))) return
       }
 
-      newsletter.merge(data)
-      await newsletter.save()
+      // Compared again on the locked row: it may have been scheduled or started
+      // sending since it was loaded.
+      await Newsletter.transaction(async (trx) => {
+        const locked = await Newsletter.query({ client: trx })
+          .where('id', newsletter.id)
+          .forUpdate()
+          .first()
+        if (locked?.status !== newsletter.status) {
+          abort422('This newsletter has changed. Reload it and try again.')
+        }
+        newsletter.useTransaction(trx)
+        newsletter.merge(data)
+        await newsletter.save()
+      })
 
       if (data.status === 'sending') {
         await this.planner.plan(newsletter)
@@ -252,6 +265,12 @@ export default class AdminNewsletterController {
       redirectToRoute(ctx.response, 'escalated.admin.newsletters.index')
     } catch (error) {
       return this.handleValidation(ctx, error)
+    }
+  }
+
+  private requireEditable(newsletter: Newsletter): void {
+    if (!['draft', 'scheduled'].includes(newsletter.status)) {
+      abort422('Only drafts and scheduled newsletters can be edited')
     }
   }
 

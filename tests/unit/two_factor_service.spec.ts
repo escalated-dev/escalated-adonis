@@ -1,4 +1,5 @@
-import { describe, it } from 'node:test'
+import { createCipheriv, createHash, randomBytes } from 'node:crypto'
+import { afterEach, beforeEach, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import TwoFactorService from '../../src/services/two_factor_service.ts'
 
@@ -150,6 +151,32 @@ describe('TwoFactorService — recovery codes', () => {
 
 describe('TwoFactorService — secret encryption at rest', () => {
   const service = new TwoFactorService()
+
+  const before = process.env.APP_KEY
+  beforeEach(() => {
+    process.env.APP_KEY = 'an-application-key'
+  })
+  afterEach(() => {
+    if (before === undefined) delete process.env.APP_KEY
+    else process.env.APP_KEY = before
+  })
+
+  it('refuses to encrypt without an application key', () => {
+    for (const key of [undefined, '']) {
+      if (key === undefined) delete process.env.APP_KEY
+      else process.env.APP_KEY = key
+      assert.throws(() => service.encryptSecret('ABCDEFGH'), /application key/)
+    }
+  })
+
+  it('still reads a secret stored before a key was needed', () => {
+    const key = createHash('sha256').update('escalated-two-factor-fallback-key').digest()
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', key, iv)
+    const data = Buffer.concat([cipher.update('ABCDEFGH', 'utf8'), cipher.final()])
+    const stored = [iv, cipher.getAuthTag(), data].map((part) => part.toString('base64')).join(':')
+    assert.equal(service.decryptSecret(stored), 'ABCDEFGH')
+  })
 
   it('round-trips an encrypted secret', () => {
     const secret = service.generateSecret()

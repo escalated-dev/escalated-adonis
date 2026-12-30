@@ -126,7 +126,16 @@ export default class EscalationService {
         }
         case 'assign_to': {
           const assignmentService = await this.getAssignmentService()
-          await assignmentService.assign(ticket, Number(actionValue))
+          try {
+            await assignmentService.assign(ticket, Number(actionValue))
+          } catch (error) {
+            // Not staff any more, or cannot see the ticket: the rule's other
+            // actions and the other tickets still go ahead.
+            if ((error as { status?: number }).status !== 403) throw error
+            console.warn(
+              `[Escalated] escalation rule ${rule.id} could not assign ticket ${ticket.id}: ${(error as Error).message}`
+            )
+          }
           break
         }
         case 'change_department': {

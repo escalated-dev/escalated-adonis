@@ -125,14 +125,16 @@ export default class WidgetChatController {
     await quietly(() => seeTicketCustomer(ticket))
 
     // Attempt auto-assignment
-    const agentId = await this.routingService.findAvailableAgent({
+    let agentId = await this.routingService.findAvailableAgent({
       ticketId: ticket.id,
       departmentId,
       metadata,
     })
 
-    if (agentId) {
-      await this.chatService.assignAgent(session.id, agentId)
+    if (agentId && !(await this.chatService.routeTo(session.id, agentId))) {
+      // An agent accepted it first: the chat is theirs.
+      await session.refresh()
+      agentId = session.agentId
     }
 
     const names = new AgentNames()

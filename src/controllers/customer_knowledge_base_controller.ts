@@ -1,4 +1,5 @@
 import type { HttpContext } from '@adonisjs/core/http'
+import { firstVote, forgetVote } from '../support/article_votes.js'
 import db from '@adonisjs/lucid/services/db'
 import Article from '../models/article.js'
 import ArticleCategory from '../models/article_category.js'
@@ -107,9 +108,9 @@ export default class CustomerKnowledgeBaseController {
 
   /**
    * POST {prefix}/kb/:slug/feedback — `{ helpful: boolean }`. 404 while
-   * feedback is turned off.
+   * feedback is turned off. Counts once per reader and article.
    */
-  async feedback({ params, request, response, session }: HttpContext) {
+  async feedback({ params, request, response, session, auth }: HttpContext) {
     if (!(await this.feedbackEnabled())) {
       return response.notFound({ error: 'Not found' })
     }
@@ -122,8 +123,17 @@ export default class CustomerKnowledgeBaseController {
       return response.redirect().back()
     }
 
-    if (helpful) await article.markHelpful()
-    else await article.markNotHelpful()
+    const user = auth?.user as { id: number | string } | undefined
+    const voter = user ? `user:${user.id}` : `ip:${request.ip()}`
+    if (firstVote(article.id, voter)) {
+      try {
+        if (helpful) await article.markHelpful()
+        else await article.markNotHelpful()
+      } catch (error) {
+        forgetVote(article.id, voter)
+        throw error
+      }
+    }
 
     session.flash('success', 'Thank you for your feedback!')
     return response.redirect().back()

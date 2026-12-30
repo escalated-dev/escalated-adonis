@@ -1,0 +1,168 @@
+import { test } from '@japa/runner'
+import { InertiaClient, sqlTimestamp, testApp, type TestApp } from '../integration/helpers/app.js'
+import { TEST_USERS } from '../integration/fixtures/user.js'
+import { setAccess } from '../integration/helpers/access.js'
+
+/*
+|--------------------------------------------------------------------------
+| Newsletters over HTTP
+|--------------------------------------------------------------------------
+|
+| The newsletter routes are registered only when `enableNewsletters` is on at
+| boot, so these specs run on an application of their own.
+|
+*/
+
+const NEWSLETTERS = '/support/admin/newsletters'
+
+test.group('Newsletters', (group) => {
+  let running: TestApp
+
+  group.setup(async () => {
+    running = await testApp({ escalated: { enableNewsletters: true, appUrl: 'http://help.test' } })
+  })
+
+  group.each.setup(() => () => setAccess(undefined))
+  group.each.timeout(60_000)
+
+  let sequence = 0
+
+  /** Gives the admin these permissions, and no others. */
+  async function adminMay(...slugs: string[]) {
+    const { seedPermissionsAndRoles } = await import('../../src/support/permission_catalog.js')
+    await seedPermissionsAndRoles()
+    const slug = `newsletter_${++sequence}`
+    const [id] = await running.db.table('escalated_roles').insert({
+      name: slug,
+      slug,
+      is_system: false,
+      created_at: sqlTimestamp(),
+      updated_at: sqlTimestamp(),
+    })
+    const permissions = await running.db.from('escalated_permissions').whereIn('slug', slugs)
+    await running.db
+      .table('escalated_role_permissions')
+      .insert(permissions.map((p: any) => ({ role_id: Number(id), permission_id: p.id })))
+    await running.db.from('escalated_role_users').delete()
+    await running.db
+      .table('escalated_role_users')
+      .insert({ role_id: Number(id), user_id: TEST_USERS.admin.id })
+  }
+
+  async function createNewsletter(attributes: Record<string, unknown> = {}) {
+    const { default: NewsletterList } =
+      await import('../../src/models/newsletter/newsletter_list.js')
+    const { default: Newsletter } = await import('../../src/models/newsletter/newsletter.js')
+    const list = await NewsletterList.create({ name: 'Customers', kind: 'static' } as any)
+    return Newsletter.create({
+      subject: 'Approved',
+      fromEmail: 'news@example.test',
+      targetListId: list.id,
+      bodyMarkdown: 'Approved text',
+      status: 'draft',
+      ...attributes,
+    } as any)
+  }
+
+  test('a scheduled newsletter needs newsletters.send to change, and one being sent cannot change', async ({
+    assert,
+  }) => {
+    setAccess({ rolesPermissions: true })
+    await adminMay('newsletters.manage')
+    const newsletter = await createNewsletter()
+
+    const save = async (status: string, subject: string) => {
+      await running.db.from('escalated_newsletters').where('id', newsletter.id).update({ status })
+      await new InertiaClient(running.baseUrl, { user: TEST_USERS.admin }).visit(
+        'PUT',
+        `${NEWSLETTERS}/${newsletter.id}`,
+        {
+          data: {
+            subject,
+            from_email: 'news@example.test',
+            target_list_id: newsletter.targetListId,
+            body_markdown: 'Changed text',
+            status: 'draft',
+          },
+          referer: `${NEWSLETTERS}/${newsletter.id}/edit`,
+        }
+      )
+      await newsletter.refresh()
+      return [newsletter.subject, newsletter.status]
+    }
+
+    assert.deepEqual(await save('scheduled', 'Changed'), ['Approved', 'scheduled'])
+    assert.deepEqual(await save('draft', 'Draft edit'), ['Draft edit', 'draft'])
+
+    await adminMay('newsletters.manage', 'newsletters.send')
+    for (const status of ['sending', 'sent', 'paused', 'failed']) {
+      assert.deepEqual(await save(status, 'Changed'), ['Draft edit', status])
+    }
+    assert.deepEqual(await save('scheduled', 'With permission'), ['With permission', 'draft'])
+  })
+
+  test('a click link only goes where its newsletter points', async ({ assert }) => {
+    const { default: Contact } = await import('../../src/models/contact.js')
+    const { default: NewsletterDelivery } =
+      await import('../../src/models/newsletter/newsletter_delivery.js')
+    const { default: NewsletterRenderer } =
+      await import('../../src/services/newsletter/newsletter_renderer.js')
+
+    const newsletter = await createNewsletter({
+      bodyMarkdown: 'Read https://shop.test/sale?a=1&b=2.',
+      status: 'sent',
+    })
+    const contact = await Contact.create({ email: 'maria@example.test', name: 'Maria' } as any)
+    const delivery = await NewsletterDelivery.create({
+      newsletterId: newsletter.id,
+      contactId: contact.id,
+      emailAtSend: contact.email,
+      trackingToken: 'a'.repeat(40),
+      status: 'sent',
+      isTest: false,
+      attemptCount: 0,
+      clicksCount: 0,
+    } as any)
+    await delivery.load('newsletter' as any)
+    await delivery.load('contact' as any)
+
+    const click = async (query: string) => {
+      const response = await fetch(
+        `${running.baseUrl}/escalated/n/c/${delivery.trackingToken}?${query}`,
+        { redirect: 'manual' }
+      )
+      await response.text()
+      return [response.status, response.headers.get('location')]
+    }
+    const encode = (url: string) => Buffer.from(url).toString('base64url')
+
+    // Signed: any link the newsletter was rendered with, also from host Markdown.
+    const renderer = new NewsletterRenderer({
+      baseUrl: 'http://help.test',
+      markdownToHtml: () => '<a href="https://elsewhere.test/page">Page</a>',
+    })
+    const link = renderer
+      .render(delivery)
+      .match(/n\/c\/a+\?([^"]+)"/)![1]
+      .replace('&amp;', '&')
+    assert.deepEqual(await click(link), [302, 'https://elsewhere.test/page'])
+
+    // Sent before links were signed.
+    const inside = 'https://shop.test/sale?a=1&b=2'
+    assert.deepEqual(await click(`u=${encode(inside)}`), [302, inside])
+
+    // Anywhere else.
+    const signature = new URLSearchParams(link).get('s')
+    const outside = encode('https://attacker.test/')
+    for (const query of [`u=${outside}`, `u=${outside}&s=${signature}`, `u=${outside}&s=x`]) {
+      assert.deepEqual(await click(query), [400, null])
+    }
+    await delivery.refresh()
+    assert.equal(delivery.clicksCount, 2)
+
+    // A preview's delivery is not saved, so its links are direct.
+    const preview = new NewsletterDelivery()
+    Object.assign(preview, { newsletter, contact, trackingToken: 'preview' })
+    assert.notInclude(renderer.render(preview), '/escalated/n/c/')
+  })
+})

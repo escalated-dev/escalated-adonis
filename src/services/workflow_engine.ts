@@ -6,6 +6,7 @@ import Tag from '../models/tag.js'
 import Reply from '../models/reply.js'
 import { allowPrivateWebhookUrls, escalatedDb } from '../helpers/config.js'
 import { assertPublicHttpUrl } from '../support/outbound_url.js'
+import { deliverWebhook, DEFAULT_TIMEOUT_MS } from '../support/webhook_events.js'
 import { ESCALATED_EVENTS } from '../events/index.js'
 import { aliasesOf } from '../support/event_names.js'
 
@@ -388,7 +389,7 @@ export default class WorkflowEngine {
     const url = action.url || action.value!
     // Checked on every send, like admin webhooks. A refused URL throws, and the
     // action is recorded as failed.
-    await assertPublicHttpUrl(url, { allowPrivate: allowPrivateWebhookUrls() })
+    const addresses = await assertPublicHttpUrl(url, { allowPrivate: allowPrivateWebhookUrls() })
     const body = JSON.stringify({
       event: 'workflow_action',
       ticket: {
@@ -399,13 +400,13 @@ export default class WorkflowEngine {
       },
       payload: action.payload ? this.interpolate(action.payload, ticket) : null,
     })
-    await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+    await deliverWebhook(
+      url,
       body,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(10000),
-    })
+      { 'Content-Type': 'application/json' },
+      DEFAULT_TIMEOUT_MS,
+      addresses
+    )
   }
 
   private interpolate(text: string, ticket: Ticket): string {

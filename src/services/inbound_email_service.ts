@@ -11,6 +11,7 @@ import EscalatedSetting from '../models/escalated_setting.js'
 import TicketService from './ticket_service.js'
 import { ESCALATED_EVENTS } from '../events/index.js'
 import { isAgentReplyTo, verifyAgentReplyTo, verifyReplyTo } from './email/message_id_util.js'
+import { sanitizeInboundHtml } from './email/html_sanitizer.js'
 import { htmlText, stripQuotedHtml, stripQuotedText } from './email/quoted_reply.js'
 import {
   evaluateSenderAuthentication,
@@ -27,7 +28,7 @@ import {
   agentReplyRejectedMail,
   type AgentReplyRejectionReason,
 } from '../support/ticket_mail_content.js'
-import { BLOCKED_EXTENSIONS, ALLOWED_HTML_TAGS, type InboundMessage } from '../types.js'
+import { BLOCKED_EXTENSIONS, type InboundMessage } from '../types.js'
 import { findHostUser, resolveUserModel } from '../support/user_model.js'
 import {
   agentRepliesAllowedDomains,
@@ -784,31 +785,12 @@ export default class InboundEmailService {
   }
 
   /**
-   * Sanitize HTML content.
+   * Sanitize HTML content (src/services/email/html_sanitizer.ts).
    */
   protected sanitizeHtml(html: string | null): string | null {
     if (!html || !html.trim()) return html
 
-    // Build a regex to strip non-allowed tags
-    const tagPattern = ALLOWED_HTML_TAGS.join('|')
-    const stripRegex = new RegExp(`<(?!\\/?(${tagPattern})(\\s|>|\\/))\\/?[^>]*>`, 'gi')
-    let clean = html.replace(stripRegex, '')
-
-    // Remove event handlers
-    clean = clean.replace(/\s+on\w+\s*=\s*["'][^"']*["']/gi, '')
-    clean = clean.replace(/\s+on\w+\s*=\s*\S+/gi, '')
-
-    // Remove javascript: protocol
-    clean = clean.replace(/\b(href|src|action)\s*=\s*["']?\s*javascript\s*:/gi, '$1="')
-
-    // Remove dangerous data: URLs (allow data:image)
-    clean = clean.replace(/\b(href|src|action)\s*=\s*["']?\s*data\s*:(?!image\/)/gi, '$1="')
-
-    // Remove CSS expressions
-    clean = clean.replace(/style\s*=\s*["'][^"']*expression\s*\([^"']*["']/gi, '')
-    clean = clean.replace(/style\s*=\s*["'][^"']*url\s*\(\s*["']?\s*javascript:[^"']*["']/gi, '')
-
-    return clean
+    return sanitizeInboundHtml(html)
   }
 
   /**

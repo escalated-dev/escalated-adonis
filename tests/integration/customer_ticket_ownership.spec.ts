@@ -72,4 +72,120 @@ test.group('Customer ticket ownership', (group) => {
 
     assert.equal(visit.status, 200, JSON.stringify(visit.body))
   })
+
+  test("the requester's pages carry no staff data", async ({ assert }) => {
+    const ticket = await ticketFor(TEST_USERS.customer.id)
+    const { default: Reply } = await import('../../src/models/reply.js')
+    ticket.merge({
+      assignedTo: TEST_USERS.agent.id,
+      metadata: { secret: 'host' },
+      chatMetadata: { secret: 'chat' },
+      snoozedBy: TEST_USERS.agent.id,
+    } as any)
+    await ticket.save()
+    for (const author of [TEST_USERS.agent, TEST_USERS.customer]) {
+      await Reply.create({
+        ticketId: ticket.id,
+        authorType: 'User',
+        authorId: author.id,
+        body: `From ${author.id}`,
+        isInternalNote: false,
+        isPinned: false,
+        type: 'reply',
+        metadata: { secret: 'reply' },
+      } as any)
+    }
+    const owner = new InertiaClient(running.baseUrl, { user: TEST_USERS.customer })
+
+    const show = await owner.visit('GET', `/support/${ticket.reference}`)
+    const shown = show.body.props.ticket
+    const index = await owner.visit('GET', '/support')
+    const listed = index.body.props.tickets.data.find((row: any) => row.id === ticket.id)
+    assert.isNumber(index.body.props.tickets.meta.total)
+
+    for (const row of [shown, listed]) {
+      assert.equal(row.subject, 'Customer ticket ownership')
+      assert.notInclude(JSON.stringify(row), 'secret')
+      assert.equal(row.ticketType, 'question')
+      assert.isString(row.createdAt)
+      for (const field of [
+        'assignedTo',
+        'metadata',
+        'chatMetadata',
+        'snoozedBy',
+        'snoozedUntil',
+        'statusBeforeSnooze',
+        'slaPolicyId',
+        'contactId',
+        'guestToken',
+      ]) {
+        assert.notProperty(row, field)
+      }
+    }
+    assert.deepEqual(shown.replies.map((reply: any) => [reply.body, reply.authorId]).sort(), [
+      ['From 2', null],
+      ['From 3', 3],
+    ])
+    await running.db.from('escalated_replies').where('ticket_id', ticket.id).delete()
+  })
+
+  test('a ticket is only assigned to staff', async ({ assert }) => {
+    const ticket = await ticketFor(TEST_USERS.customer.id)
+    const admin = new InertiaClient(running.baseUrl, { user: TEST_USERS.admin })
+    const assign = async (area: string, agentId: unknown) => {
+      const visit = await admin.visit(
+        'POST',
+        `/support/${area}/tickets/${ticket.reference}/assign`,
+        { data: { agent_id: agentId } }
+      )
+      await ticket.refresh()
+      return [visit.status, ticket.assignedTo]
+    }
+    for (const area of ['admin', 'agent']) {
+      assert.deepEqual(await assign(area, TEST_USERS.customer.id), [403, null])
+      assert.deepEqual(await assign(area, 999), [403, null])
+      assert.deepEqual(await assign(area, TEST_USERS.agent.id), [302, TEST_USERS.agent.id])
+      assert.deepEqual(await assign(area, null), [302, null])
+    }
+  })
+
+  test('a note is only pinned through its own ticket', async ({ assert }) => {
+    const { default: Reply } = await import('../../src/models/reply.js')
+    const ticket = await ticketFor(TEST_USERS.customer.id)
+    const other = await ticketFor(TEST_USERS.customer.id)
+    const note = await Reply.create({
+      ticketId: other.id,
+      body: 'Note',
+      isInternalNote: true,
+      isPinned: false,
+      type: 'note',
+    } as any)
+    const admin = new InertiaClient(running.baseUrl, { user: TEST_USERS.admin })
+    for (const area of ['admin', 'agent']) {
+      const pin = async (reference: string) => {
+        const path = `/support/${area}/tickets/${reference}/replies/${note.id}/pin`
+        const visit = await admin.visit('POST', path)
+        return visit.status
+      }
+      assert.equal(await pin(ticket.reference), 404)
+      await note.refresh()
+      assert.isFalse(Boolean(note.isPinned))
+      assert.equal(await pin(other.reference), 302)
+      await note.refresh()
+      assert.isTrue(Boolean(note.isPinned))
+      await pin(other.reference)
+    }
+  })
+
+  test('a CSV export keeps formulas as text', async ({ assert }) => {
+    const { DateTime } = await import('luxon')
+    const { default: ExportService } = await import('../../src/services/export_service.js')
+    const service = new ExportService(DateTime.now(), DateTime.now()) as any
+    assert.equal(
+      service.generateCsv([
+        { '=name': '=1+1', 'b': ' @x', 'c': -5, 'd': '-5', 'e': 'a\rb', 'f': '+a,"b"!' },
+      ]),
+      `'=name,b,c,d,e,f\n'=1+1,' @x,-5,-5,"a\rb","'+a,""b""!"`
+    )
+  })
 })

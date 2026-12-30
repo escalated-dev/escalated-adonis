@@ -139,3 +139,11 @@ describe('assertPublicHttpUrl', () => {
     )
   })
 })
+
+describe('assertPublicHttpUrl: checked addresses', () => {
+  it('returns what it checked, for the delivery to connect to', async () => {
+    const resolve = resolvesTo('93.184.216.34')
+    assert.deepEqual(await assertPublicHttpUrl('https://a.test/', { resolve }), ['93.184.216.34'])
+    assert.equal(await assertPublicHttpUrl('https://a.test/', { allowPrivate: true }), undefined)
+  })
+})

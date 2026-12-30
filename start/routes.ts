@@ -332,6 +332,7 @@ async function registerUiRoutes(config: any) {
       router.get('/login', [SsoController, 'login']).as('escalated.sso.login')
       router.get('/saml/metadata', [SsoController, 'metadata']).as('escalated.sso.saml.metadata')
       router.post('/saml/acs', [SsoController, 'samlAcs']).as('escalated.sso.saml.acs')
+      router.get('/complete', [SsoController, 'complete']).as('escalated.sso.complete')
       router
         .get('/oauth/callback', [SsoController, 'oauthCallback'])
         .as('escalated.sso.oauth.callback')

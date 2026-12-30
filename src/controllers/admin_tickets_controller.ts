@@ -290,7 +290,10 @@ export default class AdminTicketsController {
 
   async pin(ctx: HttpContext) {
     const replyId = ctx.params.reply || ctx.params.replyId
-    const reply = await Reply.findOrFail(replyId)
+    const reply = await Reply.query()
+      .where('id', replyId)
+      .where('ticket_id', (ctx as any).escalatedTicket.id)
+      .firstOrFail()
     if (!reply.isInternalNote) {
       ctx.session.flash('error', t('ticket.pin_notes_only'))
       return ctx.response.redirect().back()

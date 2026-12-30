@@ -174,7 +174,7 @@ test.group('Customer knowledge base pages', (group) => {
     assert.equal(unknown.status, 404)
   })
 
-  test('feedback counts a helpful and a not helpful vote', async ({ assert }) => {
+  test('feedback counts one vote per reader', async ({ assert }) => {
     const id = await article('Pay an invoice', 'pay-an-invoice', null)
 
     const yes = await client.visit('POST', `${KB}/pay-an-invoice/feedback`, {
@@ -183,10 +183,13 @@ test.group('Customer knowledge base pages', (group) => {
     })
     assert.equal(yes.status, 302, JSON.stringify(yes.body))
     assert.equal(yes.location, `${KB}/pay-an-invoice`)
-    await client.visit('POST', `${KB}/pay-an-invoice/feedback`, {
-      data: { helpful: false },
-      referer: `${KB}/pay-an-invoice`,
-    })
+    // The same reader again, then another one.
+    for (const reader of [client, new InertiaClient(running.baseUrl, { user: TEST_USERS.admin })]) {
+      await reader.visit('POST', `${KB}/pay-an-invoice/feedback`, {
+        data: { helpful: false },
+        referer: `${KB}/pay-an-invoice`,
+      })
+    }
 
     const row = await running.db.from('escalated_articles').where('id', id).first()
     assert.equal(Number(row.helpful_count), 1)

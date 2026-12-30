@@ -1,4 +1,4 @@
-import { assertTicketAccess, agentCanAccessTicket } from '../support/ticket_access.js'
+import { assertTicketAccess, agentCanTakeTicket } from '../support/ticket_access.js'
 import { escalatedDb } from '../helpers/config.js'
 import emitter from '@adonisjs/core/services/emitter'
 import Ticket from '../models/ticket.js'
@@ -9,12 +9,14 @@ import type { UserId } from '../helpers/user_id_column.js'
 
 export default class AssignmentService {
   /**
-   * Assign a ticket to an agent.
+   * Assign a ticket to an agent or admin who can see it. No agent unassigns it.
    */
   async assign(ticket: Ticket, agentId: UserId, causer?: any): Promise<Ticket> {
+    if (agentId === null || agentId === undefined || agentId === '')
+      return this.unassign(ticket, causer)
     await assertTicketAccess(ticket)
-    if (!(await agentCanAccessTicket(agentId, ticket)))
-      throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
+    if (!(await agentCanTakeTicket(agentId, ticket)))
+      throw Object.assign(new Error('That user cannot be assigned this ticket.'), { status: 403 })
     ticket.assignedTo = agentId
     await ticket.save()
 
@@ -84,7 +86,7 @@ export default class AssignmentService {
     let minCount = Infinity
 
     for (const row of agentRows) {
-      if (!(await agentCanAccessTicket(row.agent_id, ticket))) continue
+      if (!(await agentCanTakeTicket(row.agent_id, ticket))) continue
       const count = await Ticket.query()
         .where('assigned_to', row.agent_id)
         .whereNotIn('status', ['resolved', 'closed'])

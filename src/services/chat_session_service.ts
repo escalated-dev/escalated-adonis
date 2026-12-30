@@ -1,4 +1,4 @@
-import { agentCanAccessTicket } from '../support/ticket_access.js'
+import { agentCanTakeTicket } from '../support/ticket_access.js'
 import { DateTime } from 'luxon'
 import { createHash, randomBytes } from 'node:crypto'
 import { grantTtlMinutes } from '../support/guest_access.js'
@@ -10,6 +10,7 @@ import ChatRoutingService from './chat_routing_service.js'
 import type { ChatSessionStatus } from '../models/chat_session.js'
 import { ESCALATED_EVENTS } from '../events/index.js'
 import type { TicketStatus } from '../types.js'
+import { affectedRows } from '../support/two_factor.js'
 import type { UserId } from '../helpers/user_id_column.js'
 
 /** Chat tokens are stored as their SHA-256, like guest grants. */
@@ -105,14 +106,21 @@ export default class ChatSessionService {
   }
 
   /**
-   * Assign an agent to a chat session.
+   * Assign an agent to a waiting chat session. Of two agents accepting
+   * together, one gets it; the other is told with a 409.
    */
   async assignAgent(sessionId: number, agentId: UserId): Promise<ChatSession> {
     const session = await ChatSession.findOrFail(sessionId)
-    if (!(await agentCanAccessTicket(agentId, { id: session.ticketId })))
+    if (!(await agentCanTakeTicket(agentId, { id: session.ticketId })))
       throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
-    session.agentId = agentId
-    session.status = 'active'
+    // One statement, so the check and the claim cannot be split by another agent.
+    const claimed = await ChatSession.query()
+      .where('id', session.id)
+      .where('status', 'waiting')
+      .update({ status: 'active', agent_id: agentId })
+    if (affectedRows(claimed) === 0)
+      throw Object.assign(new Error('This chat is no longer waiting.'), { status: 409 })
+    await session.refresh()
     session.acceptedAt = DateTime.now()
     session.lastActivityAt = DateTime.now()
     await session.save()
@@ -131,6 +139,20 @@ export default class ChatSessionService {
     await emitter.emit(ESCALATED_EVENTS.CHAT_ASSIGNED, { ticket, sessionId: session.id, agentId })
 
     return session.refresh()
+  }
+
+  /**
+   * Give a waiting chat to the agent routing picked. False when an agent
+   * accepted it first.
+   */
+  async routeTo(sessionId: number, agentId: UserId): Promise<boolean> {
+    try {
+      await this.assignAgent(sessionId, agentId)
+      return true
+    } catch (error) {
+      if ((error as { status?: number }).status === 409) return false
+      throw error
+    }
   }
 
   /**
@@ -171,7 +193,7 @@ export default class ChatSessionService {
 
     if (toAgentId === null && toDepartmentId === null)
       throw Object.assign(new Error('Provide an agent or a department'), { status: 400 })
-    if (toAgentId !== null && !(await agentCanAccessTicket(toAgentId, { id: session.ticketId })))
+    if (toAgentId !== null && !(await agentCanTakeTicket(toAgentId, { id: session.ticketId })))
       throw Object.assign(new Error('Agent cannot access this ticket'), { status: 403 })
 
     // As escalated-laravel's ChatSessionService::transferChat: an agent takes
@@ -221,7 +243,7 @@ export default class ChatSessionService {
         ticketId: ticket.id,
         departmentId: toDepartmentId,
       })
-      if (routed) await this.assignAgent(session.id, routed)
+      if (routed) await this.routeTo(session.id, routed)
     }
 
     return session.refresh()

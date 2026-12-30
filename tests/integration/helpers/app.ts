@@ -189,6 +189,8 @@ async function realInertiaMiddleware() {
 }
 
 async function boot(options: TestAppOptions) {
+  // As a host's .env sets it; two-factor secrets are encrypted with it.
+  process.env.APP_KEY ??= 'test-application-key-of-32-chars!'
   const inertiaLayer = options.inertia
     ? async () => ({ default: await realInertiaMiddleware() })
     : async () => ({ default: InertiaStandIn })

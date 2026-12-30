@@ -152,4 +152,14 @@ test.group('Chat end route', (group) => {
     const { session } = await chatState(sessionId)
     assert.equal(session.status, 'ended')
   })
+
+  test('a chat an agent accepted cannot be accepted by another', async ({ assert }) => {
+    const sessionId = await acceptedChat()
+
+    const late = await post(`/support/agent/chats/${sessionId}/accept`, {}, TEST_USERS.admin)
+    assert.equal(late.status, 409, late.text)
+    const { session, ticket } = await chatState(sessionId)
+    assert.equal(session.agentId, TEST_USERS.agent.id)
+    assert.equal(ticket.assignedTo, TEST_USERS.agent.id)
+  })
 })

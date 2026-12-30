@@ -257,6 +257,24 @@ describe('deliverWebhook — real HTTP round-trip', () => {
     assert.equal(last.body, body)
   })
 
+  it('connects to the checked addresses, without looking the name up again', async () => {
+    nextStatus = 302
+    nextBody = 'elsewhere'
+    const { port } = server.address() as AddressInfo
+    const result = await deliverWebhook(
+      `http://hooks.example.invalid:${port}/pinned?a=1`,
+      '{"é":1}',
+      { 'Content-Type': 'application/json' },
+      5000,
+      ['127.0.0.1']
+    )
+    assert.deepEqual(result, { status: 302, body: 'elsewhere' })
+    const last = received.at(-1)!
+    assert.equal(last.url, '/pinned?a=1')
+    assert.equal(last.headers.host, `hooks.example.invalid:${port}`)
+    assert.equal(last.body, '{"é":1}')
+  })
+
   it('returns a non-2xx status without throwing', async () => {
     nextStatus = 500
     nextBody = 'boom'

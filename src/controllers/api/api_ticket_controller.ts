@@ -14,6 +14,7 @@ import MacroService from '../../services/macro_service.js'
 import TicketActionRegistry from '../../services/ticket_action_registry.js'
 import TicketSubjectService from '../../services/ticket_subject_service.js'
 import { getConfig } from '../../helpers/config.js'
+import { tokenPermissions } from '../../support/permissions.js'
 import { STATUS_LABELS, PRIORITY_LABELS } from '../../types.js'
 import type { TicketStatus, TicketPriority } from '../../types.js'
 import emitter from '@adonisjs/core/services/emitter'
@@ -403,7 +404,7 @@ export default class ApiTicketController {
     }
 
     const macroService = new MacroService()
-    await macroService.apply(macro, ticket, user)
+    await macroService.apply(macro, ticket, user, await tokenPermissions(user.id))
 
     return ctx.response.json({ message: `Macro "${macro.name}" applied.` })
   }

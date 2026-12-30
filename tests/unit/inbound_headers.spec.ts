@@ -55,6 +55,33 @@ describe('inbound headers', () => {
     assert.equal(fromHeaderAddress(message({ fromEmail: 'dana@example.com' })), 'dana@example.com')
   })
 
+  it('reads the one sender of a From header', () => {
+    const from = (header: string) =>
+      fromHeaderAddress(message({ fromEmail: 'envelope@esp.test', rawHeaders: { From: header } }))
+    for (const header of [
+      '<jane@example.com>',
+      'Doe, Jane <jane@example.com>',
+      '"<other@example.org>" <jane@example.com>',
+      '"other@example.org, x" <jane@example.com>',
+      '(<other@example.org>) jane@example.com',
+      'Jane "JD <jane@example.com>',
+      'Jane\r\n <jane@example.com>',
+      'Team: jane@example.com;',
+    ]) {
+      assert.equal(from(header), 'jane@example.com', header)
+    }
+    for (const header of [
+      'a@example.com, <b@example.org>',
+      '<a@example.com> <b@example.org>',
+      '<a@example.com> b@example.org',
+      'b @ example.org, a@example.com',
+      'a@example.com\nb@example.org',
+      'Jane Doe',
+    ]) {
+      assert.equal(from(header), '', header)
+    }
+  })
+
   it('recognises automatic replies', () => {
     assert.equal(isAutoReply(message({ rawHeaders: { 'Auto-Submitted': 'auto-replied' } })), true)
     assert.equal(isAutoReply(message({ rawHeaders: { 'Auto-Submitted': 'no' } })), false)

@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { ModelQueryBuilder } from '@adonisjs/lucid/orm'
 import { DatabaseQueryBuilder } from '@adonisjs/lucid/database'
 import { getConfig } from '../helpers/config.js'
+import { passesStaffGate } from './staff_gates.js'
 import { findHostUser } from './user_model.js'
 
 export interface TicketAccount {
@@ -254,6 +255,27 @@ export async function agentCanAccessTicket(
   const authorization = getConfig().authorization
   if (!(await authorization.isAdmin(user)) && !(await authorization.isAgent(user))) return false
   return userCanAccessTicket(user, ticket)
+}
+
+/**
+ * Whether a ticket or chat may be given to the user: agents and admins who can
+ * see the ticket, the people the assignee pickers offer.
+ */
+export async function agentCanTakeTicket(
+  userId: string | number,
+  ticket: { id: number }
+): Promise<boolean> {
+  let user: any
+  try {
+    user = await ticketUser(userId)
+  } catch {
+    // The user model cannot be read, so the pickers offer nobody either.
+    return false
+  }
+  if (!(await passesStaffGate('isAgent', user)) && !(await passesStaffGate('isAdmin', user))) {
+    return false
+  }
+  return agentCanAccessTicket(userId, ticket)
 }
 
 export function accountCondition(query: any, value: unknown, operator = 'equals'): void {

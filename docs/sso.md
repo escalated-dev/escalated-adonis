@@ -64,6 +64,13 @@ hold:
 - **Replay.** The assertion `ID` has not been accepted before. Used IDs are
   kept until the assertion would be refused as expired anyway.
 
+The user is signed in only in the browser that opened `sso/login`. The IdP's
+cross-site POST carries no SameSite=Lax cookie, so the ACS redirects to
+`GET {prefix}/sso/complete` with the checked identity, encrypted and valid for
+two minutes, and that page looks for the cookie `sso/login` set for that
+request. Users must therefore open `sso/login` on the same host as the ACS URL.
+IdP-initiated responses answer no request, so they are not tied to a browser.
+
 `GET {prefix}/sso/saml/metadata` serves our SP metadata (entity ID, HTTP-POST
 ACS, `WantAssertionsSigned="true"`).
 

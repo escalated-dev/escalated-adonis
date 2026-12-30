@@ -83,8 +83,11 @@ export default class WebhookDispatcher {
     // Checked before every send, not only when the webhook was saved: a host
     // name can resolve somewhere else later. A blocked delivery is recorded in
     // the delivery log and not retried.
+    let addresses: string[] | undefined
     try {
-      await assertPublicHttpUrl(webhook.url, { allowPrivate: allowPrivateWebhookUrls() })
+      addresses = await assertPublicHttpUrl(webhook.url, {
+        allowPrivate: allowPrivateWebhookUrls(),
+      })
     } catch (error) {
       if (!(error instanceof UnsafeOutboundUrlError)) throw error
 
@@ -104,7 +107,7 @@ export default class WebhookDispatcher {
     }
 
     try {
-      const result = await deliverWebhook(webhook.url, body, headers, this.timeoutMs)
+      const result = await deliverWebhook(webhook.url, body, headers, this.timeoutMs, addresses)
 
       delivery.merge({
         responseCode: result.status,

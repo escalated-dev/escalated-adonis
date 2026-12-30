@@ -177,6 +177,12 @@ export default class SsoService {
    * minutes. `relayState` is passed through the IdP unchanged.
    */
   async samlLoginUrl(relayState?: string): Promise<string> {
+    const { url } = await this.samlStart(relayState)
+    return url
+  }
+
+  /** `samlLoginUrl()` with the AuthnRequest's ID, to note in the browser that starts it. */
+  async samlStart(relayState?: string): Promise<{ url: string; requestId: string }> {
     const config = await this.getConfig()
     this.samlIdpKey(config.sso_certificate)
     const idpUrl = (config.sso_login_url || '').trim()
@@ -198,7 +204,7 @@ export default class SsoService {
     const url = new URL(idpUrl)
     url.searchParams.set('SAMLRequest', deflateRawSync(Buffer.from(request)).toString('base64'))
     if (relayState) url.searchParams.set('RelayState', relayState)
-    return url.toString()
+    return { url: url.toString(), requestId: id }
   }
 
   /** Our SP metadata: entity ID and HTTP-POST ACS, wanting signed assertions. */
@@ -232,6 +238,18 @@ export default class SsoService {
     samlResponse: string,
     options: SamlValidationOptions = {}
   ): Promise<SsoIdentity> {
+    const { identity } = await this.samlAnswer(samlResponse, options)
+    return identity
+  }
+
+  /**
+   * `validateSamlAssertion()` with the ID of the AuthnRequest it answers (the
+   * signed InResponseTo), or null for a response the IdP sent unasked.
+   */
+  async samlAnswer(
+    samlResponse: string,
+    options: SamlValidationOptions = {}
+  ): Promise<{ identity: SsoIdentity; requestId: string | null }> {
     const config = await this.getConfig()
     const idpKey = this.samlIdpKey(config.sso_certificate)
     const entityId = (config.sso_entity_id || '').trim()
@@ -341,10 +359,25 @@ export default class SsoService {
       if (EMAIL.test(nameId)) email = nameId
     }
 
-    return this.identity(
-      email,
-      attributes[config.sso_attr_name || 'name'] || '',
-      attributes[config.sso_attr_role || 'role'] || ''
+    return {
+      identity: this.identity(
+        email,
+        attributes[config.sso_attr_name || 'name'] || '',
+        attributes[config.sso_attr_role || 'role'] || ''
+      ),
+      requestId: inResponseTo,
+    }
+  }
+
+  /** Records that the answer to this request signed someone in; refuses a second time. */
+  async claimHandoff(requestId: string, until: number): Promise<void> {
+    const now = Math.floor(Date.now() / 1000)
+    await this.claimMessageId(
+      'handoff',
+      requestId,
+      until,
+      now,
+      'the sign-in link was already used.'
     )
   }
 
@@ -592,7 +625,7 @@ export default class SsoService {
    * The unique key on (kind, message_id) makes the check atomic.
    */
   private async claimMessageId(
-    kind: 'assertion' | 'jwt',
+    kind: 'assertion' | 'jwt' | 'handoff',
     id: string,
     until: number,
     now: number,

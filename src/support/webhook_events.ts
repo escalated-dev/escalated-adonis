@@ -1,7 +1,7 @@
 /**
  * Pure helpers for the outbound-webhooks subsystem.
  *
- * This module is intentionally a leaf (only `node:crypto`) so its logic —
+ * This module is intentionally a leaf (only Node's own modules) so its logic —
  * event mapping, payload shaping, HMAC signing, body truncation, retry
  * backoff, and the raw HTTP delivery — can be unit-tested against source
  * without a build step, mirroring the approach used by `ticket_link_types.ts`.
@@ -9,6 +9,9 @@
  */
 
 import { createHmac } from 'node:crypto'
+import { request as httpRequest } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { isIP, type LookupFunction } from 'node:net'
 
 /**
  * The canonical set of outbound webhook event names (the "wire" names sent in
@@ -207,8 +210,11 @@ export async function deliverWebhook(
   url: string,
   body: string,
   headers: Record<string, string>,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  addresses?: string[]
 ): Promise<DeliveryResult> {
+  if (addresses) return postTo(addresses, url, body, headers, timeoutMs)
+
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
 
@@ -227,4 +233,51 @@ export async function deliverWebhook(
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * POST to one of these addresses, without looking the host name up again. The
+ * name still goes in the Host header and is what the certificate must match.
+ */
+function postTo(
+  addresses: string[],
+  url: string,
+  body: string,
+  headers: Record<string, string>,
+  timeoutMs: number
+): Promise<DeliveryResult> {
+  const entries = addresses.map((address) => ({ address, family: isIP(address) }))
+  const lookup: LookupFunction = (_hostname, options, callback) => {
+    if (options.all) callback(null, entries)
+    else callback(null, entries[0].address, entries[0].family)
+  }
+
+  return new Promise((resolve, reject) => {
+    const send = url.toLowerCase().startsWith('https:') ? httpsRequest : httpRequest
+    // Node's client never follows a redirect.
+    const outgoing = send(
+      url,
+      {
+        method: 'POST',
+        headers: { 'Accept': '*/*', 'User-Agent': 'node', ...headers },
+        // No shared connection: it may be open to another address.
+        agent: false,
+        lookup,
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      (response) => {
+        const chunks: Buffer[] = []
+        response.on('data', (chunk: Buffer) => chunks.push(chunk))
+        response.on('error', reject)
+        response.on('end', () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          })
+        )
+      }
+    )
+    outgoing.on('error', reject)
+    outgoing.end(body)
+  })
 }

@@ -54,12 +54,91 @@ export function addressesIn(value: string | null | undefined): string[] {
   return String(value ?? '').match(ADDRESS) ?? []
 }
 
-/** The first address in a header value such as `Dana <dana@example.com>`, or ''. */
-export function firstAddress(value: string | null | undefined): string {
-  const text = String(value ?? '')
-  const angled = text.match(/<([^<>\s]+@[^<>\s]+)>/)
-  if (angled) return angled[1]
-  return addressesIn(text)[0] ?? ''
+/** Exactly one address, its local part quoted or not. */
+const ONE_ADDRESS = /^(?:"(?:[^"\\\p{Cc}]|\\\P{Cc})*"|[^\s"<>()@,;:\\]+)@[^\s"<>()@,;:\\]+$/u
+
+/**
+ * The one sender named by a From header, or '' when it names several or none,
+ * so nobody is taken for the sender. Text in a quoted display name or a
+ * comment is never an address. A quote, comment or angle bracket that is never
+ * closed is ordinary text. Follows escalated-laravel's AddressParser.
+ */
+export function senderAddress(value: string): string {
+  const mailboxes: string[] = []
+  const unclosed = new Set<string>()
+  const address = (text: string) => (ONE_ADDRESS.test(text.trim()) ? text.trim() : '')
+  let bare = ''
+  let angles: string[] = []
+  // Whether `bare` has an @ outside quotes.
+  let at = false
+
+  for (let i = 0; i <= value.length; i++) {
+    const char = i < value.length ? value[i] : ','
+
+    if (char === ',' || char === ';') {
+      const found =
+        angles.length === 0
+          ? address(bare)
+          : angles.length === 1 && !bare.includes('@')
+            ? address(angles[0])
+            : ''
+      if (angles.length > 0 || found !== '' || at) mailboxes.push(found)
+      bare = ''
+      angles = []
+      at = false
+      continue
+    }
+
+    if ('"(<'.includes(char) && !unclosed.has(char)) {
+      const end = closingIndex(value, i)
+      if (end === -1) {
+        unclosed.add(char)
+      } else {
+        if (char === '"') bare += value.slice(i, end + 1)
+        else if (char === '<') {
+          angles.push(value.slice(i + 1, end))
+          // From here on, `bare` is what follows the brackets.
+          bare = ''
+          at = false
+        }
+        i = end
+        continue
+      }
+    }
+
+    // "Team: a@example.com;" names a group first.
+    if (char === ':' && !at) {
+      bare = ''
+    } else {
+      bare += char
+      at ||= char === '@'
+    }
+  }
+
+  return mailboxes.length === 1 ? mailboxes[0] : ''
+}
+
+/** Where the quote, comment or bracket opened at `start` closes, or -1. */
+function closingIndex(value: string, start: number): number {
+  const open = value[start]
+  let depth = 1
+  let quoted = false
+  for (let i = start + 1; i < value.length; i++) {
+    const char = value[i]
+    if (char === '\\' && (open !== '<' || quoted)) {
+      i++
+    } else if (open === '"') {
+      if (char === '"') return i
+    } else if (open === '(') {
+      if (char === '(') depth++
+      else if (char === ')' && --depth === 0) return i
+    } else if (char === '"') {
+      quoted = !quoted
+    } else if (char === '>' && !quoted) {
+      return i
+    }
+  }
+  return -1
 }
 
 /**
@@ -91,12 +170,16 @@ export function recipientAddresses(message: InboundMessage): string[] {
  * The address in the message's From header, else `fromEmail`. Some parsers
  * fill `fromEmail` from the envelope sender (Mailgun's `sender`, SES's
  * `mail.source`), which forwarders and mailing lists rewrite; the From header
- * is what DMARC checks and what a person sees.
+ * is what DMARC checks and what a person sees. '' when the From header does
+ * not name exactly one sender.
  */
 export function fromHeaderAddress(message: InboundMessage): string {
   const header = headerValue(message.rawHeaders, 'From')
-  const address = header !== null ? firstAddress(header.split('\n')[0]) : ''
-  return address !== '' ? address : String(message.fromEmail ?? '').trim()
+  if (header === null || header.trim() === '') return String(message.fromEmail ?? '').trim()
+  // A repeated From header has its values on lines of their own; a line that
+  // starts with white space continues the one before it.
+  const values = header.trim().split(/\r?\n(?![ \t])/)
+  return values.length === 1 ? senderAddress(values[0]) : ''
 }
 
 /** The domain of an address, lower-cased, or ''. */
