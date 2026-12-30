@@ -5,10 +5,12 @@ import { twoFactorConfig } from '../support/two_factor.js'
 import { twoFactorRateLimitStore } from '../support/two_factor_session.js'
 
 /**
- * Throttles the two-factor challenge's verify route: 5 attempts per minute
- * per signed-in user by default (`twoFactor.verifyAttemptsPerMinute`), so a
- * six-digit code cannot be guessed at speed. Over the limit it answers 429
- * with `Retry-After`. Counted per user, falling back to the client IP.
+ * Throttles the routes that check a two-factor code: the challenge's verify
+ * route, turning two-factor off and issuing new recovery codes share one
+ * counter, 5 attempts per minute per signed-in user by default
+ * (`twoFactor.verifyAttemptsPerMinute`), so a six-digit code cannot be guessed
+ * at speed. Over the limit it answers 429 with `Retry-After`. Counted per user,
+ * falling back to the client IP.
  */
 export default class TwoFactorThrottle {
   async handle(ctx: HttpContext, next: NextFn) {

@@ -1,10 +1,10 @@
 import type { HttpContext } from '@adonisjs/core/http'
-import logger from '@adonisjs/core/services/logger'
 import { getConfig } from '../helpers/config.js'
 import { adminBasePath } from '../support/embed.js'
 import { getRenderer } from '../rendering/renderer.js'
 import { requireAuthUser } from '../support/auth_user.js'
-import { confirmedEnrolment, consumeCode, consumeRecoveryCode } from '../support/two_factor.js'
+import { confirmedEnrolment } from '../support/two_factor.js'
+import { useSubmittedCode } from '../support/two_factor_code.js'
 import TwoFactorSession from '../support/two_factor_session.js'
 
 /**
@@ -37,36 +37,11 @@ export default class TwoFactorChallengeController {
     }
 
     const challengePath = `/${this.prefix()}/two-factor/challenge`
-    const code = String(ctx.request.input('code') ?? '').trim()
-    const recoveryCode = String(ctx.request.input('recovery_code') ?? '').trim()
-    const usingRecovery = recoveryCode !== ''
-
-    if (!usingRecovery && code === '') {
-      ctx.session.flash('errors', { code: 'Enter the code from your authenticator app.' })
-      return ctx.response.redirect().toPath(challengePath)
-    }
-    if (code.length > 16 || recoveryCode.length > 64) {
-      ctx.session.flash('errors', {
-        [usingRecovery ? 'recovery_code' : 'code']: 'That code is not valid.',
-      })
-      return ctx.response.redirect().toPath(challengePath)
-    }
-
-    const passed = usingRecovery
-      ? await consumeRecoveryCode(record, recoveryCode)
-      : await consumeCode(record, code)
-
-    if (!passed) {
-      logger.info(
-        { userId: user.id, ip: ctx.request.ip() },
-        'Escalated: two-factor challenge failed'
-      )
-      ctx.session.flash(
-        'errors',
-        usingRecovery
-          ? { recovery_code: 'That recovery code is not valid.' }
-          : { code: 'That code is not valid.' }
-      )
+    const code = String(ctx.request.input('code') ?? '')
+    const recoveryCode = String(ctx.request.input('recovery_code') ?? '')
+    const errors = await useSubmittedCode(ctx, record, code, recoveryCode, 'challenge')
+    if (errors) {
+      ctx.session.flash('errors', errors)
       return ctx.response.redirect().toPath(challengePath)
     }
 

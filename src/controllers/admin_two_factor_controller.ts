@@ -5,13 +5,16 @@ import TwoFactorService from '../services/two_factor_service.js'
 import AuditService from '../services/audit_service.js'
 import { AUDIT_ACTIONS } from '../support/audit_events.js'
 import { requireAuthUser } from '../support/auth_user.js'
+import { escalatedDb } from '../helpers/config.js'
 import { getRenderer } from '../rendering/renderer.js'
 import {
+  affectedRows,
   confirmedEnrolment,
   consumeCode,
   twoFactorIssuer,
   twoFactorRequired,
 } from '../support/two_factor.js'
+import { useSubmittedCode } from '../support/two_factor_code.js'
 import TwoFactorSession from '../support/two_factor_session.js'
 
 /**
@@ -36,6 +39,7 @@ export default class AdminTwoFactorController {
       enabled: record?.isConfirmed() ?? false,
       pending: !!record && !record.isConfirmed(),
       required: await twoFactorRequired(),
+      disable_requires_code: true,
     })
   }
 
@@ -139,11 +143,38 @@ export default class AdminTwoFactorController {
   }
 
   /**
-   * POST /support/admin/settings/two-factor/disable — remove enrollment.
+   * POST /support/admin/settings/two-factor/disable: remove enrollment. A
+   * confirmed one needs an authenticator or recovery code.
    */
   async disable(ctx: HttpContext) {
     const userId = requireAuthUser(ctx.auth).id
-    await TwoFactor.query().where('user_id', userId).delete()
+    const { code, recovery_code: recoveryCode } = ctx.request.only(['code', 'recovery_code'])
+
+    // One transaction, so a code is not used up when the removal fails.
+    const db = await escalatedDb()
+    const errors = await db.transaction(async (trx) => {
+      // Locked: an unfinished setup may be confirmed at this moment.
+      const record = await TwoFactor.query({ client: trx })
+        .where('user_id', userId)
+        .forUpdate()
+        .first()
+      if (!record) return null
+
+      const removal = TwoFactor.query({ client: trx }).where('id', record.id)
+      if (record.isConfirmed()) {
+        const refused = await useSubmittedCode(ctx, record, code, recoveryCode, 'disable')
+        if (refused) return refused
+      } else {
+        // Not every database locks rows, so a setup confirmed since is left alone.
+        removal.whereNull('confirmed_at')
+      }
+      if (affectedRows(await removal.delete()) > 0) return null
+      return { code: 'Two-factor authentication has just changed. Reload the page and try again.' }
+    })
+    if (errors) {
+      ctx.session.flash('errors', errors)
+      return ctx.response.redirect().back()
+    }
 
     await AuditService.fromContext(ctx, AUDIT_ACTIONS.TWO_FACTOR_DISABLED, {
       auditableType: 'TwoFactor',
@@ -156,23 +187,35 @@ export default class AdminTwoFactorController {
 
   /**
    * POST /support/admin/settings/two-factor/recovery-codes — regenerate the
-   * single-use recovery codes for a confirmed enrollment.
+   * single-use recovery codes for a confirmed enrollment. Needs an
+   * authenticator or recovery code.
    */
   async regenerateRecoveryCodes(ctx: HttpContext) {
     const userId = requireAuthUser(ctx.auth).id
-    const record = await TwoFactor.query()
-      .where('user_id', userId)
-      .whereNotNull('confirmed_at')
-      .first()
+    const { code, recovery_code: recoveryCode } = ctx.request.only(['code', 'recovery_code'])
+    const recoveryCodes = this.service.generateRecoveryCodes()
 
-    if (!record) {
-      ctx.session.flash('errors', { recovery: 'Two-factor authentication is not enabled.' })
+    // One transaction, so a code is not used up when the update fails.
+    const db = await escalatedDb()
+    const errors = await db.transaction(async (trx) => {
+      const record = await TwoFactor.query({ client: trx })
+        .where('user_id', userId)
+        .whereNotNull('confirmed_at')
+        .forUpdate()
+        .first()
+      if (!record) return { recovery: 'Two-factor authentication is not enabled.' }
+
+      const refused = await useSubmittedCode(ctx, record, code, recoveryCode, 'recovery codes')
+      if (refused) return refused
+
+      record.recoveryCodes = recoveryCodes.map((plain) => this.service.hashRecoveryCode(plain))
+      await record.save()
+      return null
+    })
+    if (errors) {
+      ctx.session.flash('errors', errors)
       return ctx.response.redirect().back()
     }
-
-    const recoveryCodes = this.service.generateRecoveryCodes()
-    record.recoveryCodes = recoveryCodes.map((code) => this.service.hashRecoveryCode(code))
-    await record.save()
 
     await AuditService.fromContext(ctx, AUDIT_ACTIONS.TWO_FACTOR_RECOVERY_CODES_REGENERATED, {
       auditableType: 'TwoFactor',

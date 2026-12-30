@@ -2,13 +2,25 @@
 
 ## [Unreleased]
 
-### Security
-
-- The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
-
 ### Changed
 
 - Require `postal-mime` 4.3.1. Inbound mail names no sender when mail programs would disagree on the address.
+
+## [0.7.19] - 2026-12-29
+
+### Security
+
+- The chat widget keeps only known-safe HTML elements and attributes in replies and knowledge base articles. The bundle is built from `@escalated-dev/escalated` 0.12.16.
+- Turning two-factor off and issuing new recovery codes need an authenticator or
+  recovery code. Attempts count towards the sign-in challenge's limit.
+- A recovery code can be used only once, also by two sign-ins at the same moment.
+
+### Upgrading
+
+- Update the published UI assets together with this version. Older ones do not
+  ask for the code that turning two-factor off now needs.
+- `POST {prefix}/admin/settings/two-factor/recovery-codes` needs a `code` or
+  `recovery_code`. Update custom pages that post to it.
 
 ## [0.7.18] - 2026-12-20
 

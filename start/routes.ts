@@ -1433,12 +1433,14 @@ async function registerUiRoutes(config: any) {
       router
         .post('/settings/two-factor/disable', [AdminTwoFactorController, 'disable'])
         .as('escalated.admin.two-factor.disable')
+        .use(middleware.twoFactorThrottle())
       router
         .post('/settings/two-factor/recovery-codes', [
           AdminTwoFactorController,
           'regenerateRecoveryCodes',
         ])
         .as('escalated.admin.two-factor.recovery-codes')
+        .use(middleware.twoFactorThrottle())
     })
     .prefix(`${prefix}/admin`)
     .use([
