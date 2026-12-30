@@ -1,5 +1,6 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import type { NextFn } from '@adonisjs/core/types/http'
+import CustomStatus from '../models/custom_status.js'
 import { hostStaffPermissions, rolesPermissionsEnabled } from '../support/access_features.js'
 import { requiredPermissions } from '../support/route_permissions.js'
 import { tokenPermissions } from '../support/permissions.js'
@@ -29,7 +30,17 @@ export default class EnforceRoutePermissions {
       return ctx.response.forbidden({ error: 'Unauthorized.' })
     }
 
-    const required = requiredPermissions(name, (key) => ctx.request.input(key))
+    // A custom status needs what the built-in status it stands for needs.
+    const statusKey = name.endsWith('.tickets.bulk') ? 'value' : 'status'
+    const status = ctx.request.input(statusKey)
+    const isStatusChange =
+      name.includes('.tickets.') &&
+      typeof status === 'string' &&
+      (statusKey === 'status' || ctx.request.input('action') === 'status')
+    const target = isStatusChange ? await CustomStatus.resolveTarget(status) : null
+    const required = requiredPermissions(name, (key) =>
+      target && key === statusKey ? target.status : ctx.request.input(key)
+    )
 
     if (required === null) {
       return ctx.response.forbidden({ error: 'This route has no permission mapping.' })

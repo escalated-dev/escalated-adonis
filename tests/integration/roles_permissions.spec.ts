@@ -952,4 +952,40 @@ test.group('Roles & permissions', (group) => {
       await running.db.from('escalated_department_agent').where('department_id', to.id).delete()
     }
   })
+
+  for (const [label, path, body] of [
+    ['status route', (ref: string) => `${ref}/status`, () => ({ status: 'solved_route' })],
+    [
+      'bulk action',
+      () => 'bulk',
+      (id: number) => ({ ticket_ids: [id], action: 'status', value: 'solved_route' }),
+    ],
+  ] as Array<[string, (ref: string) => string, (id: number) => object]>) {
+    test(`the ${label} needs ticket.close for a custom solved status`, async ({ assert }) => {
+      const { default: CustomStatus } = await import('../../src/models/custom_status.js')
+      await CustomStatus.firstOrCreate({ slug: 'solved_route' }, {
+        label: 'Solved by route',
+        category: 'solved',
+        color: '#8b5cf6',
+        position: 0,
+        isDefault: false,
+        isSystem: false,
+      } as any)
+      enforce()
+      await giveRoleWith(TEST_USERS.agent, ['ticket.view', 'ticket.edit'])
+      const ticket = await openTicket()
+      const send = async () => {
+        const visit = await as(TEST_USERS.agent).visit(
+          'POST',
+          `/support/agent/tickets/${path(ticket.reference)}`,
+          { data: body(ticket.id) }
+        )
+        await ticket.refresh()
+        return [visit.status, ticket.status]
+      }
+      assert.deepEqual(await send(), [403, 'open'])
+      await giveRoleWith(TEST_USERS.agent, ['ticket.close'])
+      assert.deepEqual(await send(), [302, 'resolved'])
+    })
+  }
 })

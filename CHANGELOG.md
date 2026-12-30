@@ -5,6 +5,7 @@
 ### Security
 
 - With roles and permissions on, internal notes sent through the API need `reply.create_internal`, and a macro needs the permission of each of its actions.
+- With roles and permissions on, setting a custom status in the solved category needs `ticket.close`, on its own, in bulk and in a macro.
 - API tokens can only be given to staff. With roles and permissions on, the owner may not have permissions that the person creating the token lacks.
 - Only draft and scheduled newsletters can be edited, and changing a scheduled one needs `newsletters.send`.
 - SAML sign-in finishes only in the browser that started it.
