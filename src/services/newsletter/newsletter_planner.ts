@@ -3,6 +3,7 @@ import { DateTime } from 'luxon'
 import Contact from '../../models/contact.js'
 import Newsletter from '../../models/newsletter/newsletter.js'
 import { affectedRows } from '../../support/two_factor.js'
+import NewsletterList from '../../models/newsletter/newsletter_list.js'
 import NewsletterDelivery from '../../models/newsletter/newsletter_delivery.js'
 import BounceSuppressionStore from './bounce_suppression_store.js'
 import ContactSegmentResolver from './contact_segment_resolver.js'
@@ -18,44 +19,56 @@ export default class NewsletterPlanner {
    * another server took it, or it was edited since it was loaded.
    */
   async planDue(newsletter: Newsletter): Promise<boolean> {
-    return this.start(newsletter, (query) =>
+    return this.start(newsletter, {}, (query) =>
       query.where('status', 'scheduled').where('scheduled_at', '<=', DateTime.now().toSQL()!)
     )
   }
 
-  async plan(newsletter: Newsletter): Promise<void> {
+  /**
+   * Starts sending a newsletter, a new one too, with these changes. False,
+   * with nothing saved, when its status has changed since it was loaded.
+   */
+  async plan(newsletter: Newsletter, changes: Partial<Newsletter> = {}): Promise<boolean> {
     const { status } = newsletter
-    await this.start(newsletter, (query) => query.where('status', status))
+    return this.start(newsletter, changes, (query) => query.where('status', status))
   }
 
   /**
-   * Moves the newsletter to `sending` together with its deliveries: a
-   * dispatcher that saw it without them would take it for finished.
+   * Saves the newsletter as `sending` together with its deliveries: a
+   * dispatcher that saw it without them would take it for finished, and an
+   * edit could still change what goes out.
    */
-  private async start(newsletter: Newsletter, still: (query: any) => any): Promise<boolean> {
-    await newsletter.load('targetList')
-    const rows = await this.deliveries(newsletter)
+  private async start(
+    newsletter: Newsletter,
+    changes: Partial<Newsletter>,
+    still: (query: any) => any
+  ): Promise<boolean> {
+    const targetListId = changes.targetListId ?? newsletter.targetListId
+    const rows = await this.deliveries(await NewsletterList.findOrFail(targetListId))
 
     return Newsletter.transaction(async (trx) => {
-      const claimed = await still(Newsletter.query({ client: trx }).where('id', newsletter.id))
-        // The recipients were read from this list.
-        .where('target_list_id', newsletter.targetListId)
-        .update({ status: 'sending' })
-      if (affectedRows(claimed) === 0) return false
-
-      for (let i = 0; i < rows.length; i += 500) {
-        await NewsletterDelivery.createMany(rows.slice(i, i + 500) as any, { client: trx })
+      if (newsletter.$isPersisted) {
+        const claim = still(Newsletter.query({ client: trx }).where('id', newsletter.id))
+        // The recipients were read from the list it had.
+        if (changes.targetListId === undefined) claim.where('target_list_id', targetListId)
+        if (affectedRows(await claim.update({ status: 'sending' })) === 0) return false
+        newsletter.useTransaction(trx)
+        await newsletter.refresh()
       }
+
       newsletter.useTransaction(trx)
-      await newsletter.refresh()
-      newsletter.summaryTotal = rows.length
+      newsletter.merge({ ...changes, status: 'sending', summaryTotal: rows.length })
       await newsletter.save()
+      for (let i = 0; i < rows.length; i += 500) {
+        const batch = rows.slice(i, i + 500).map((row) => ({ ...row, newsletterId: newsletter.id }))
+        await NewsletterDelivery.createMany(batch as any, { client: trx })
+      }
       return true
     })
   }
 
-  private async deliveries(newsletter: Newsletter): Promise<Array<Partial<NewsletterDelivery>>> {
-    const contactIds = await this.segments.resolveSendable(newsletter.targetList)
+  private async deliveries(list: NewsletterList): Promise<Array<Partial<NewsletterDelivery>>> {
+    const contactIds = await this.segments.resolveSendable(list)
     if (contactIds.length === 0) return []
 
     const contacts = await Contact.query().whereIn('id', contactIds).select('id', 'email')
@@ -67,7 +80,6 @@ export default class NewsletterPlanner {
     for (const contact of contacts) {
       if (!sendable.has(contact.email.toLowerCase())) continue
       rows.push({
-        newsletterId: newsletter.id,
         contactId: contact.id,
         emailAtSend: contact.email,
         status: 'pending',

@@ -102,6 +102,11 @@ describe('sanitizeInboundHtml', () => {
       sanitize('<div><table><tr><td></div>x</td></tr></table></div>'),
       '<div><table><tr><td>x</td></tr></table></div>'
     )
+    // Cells and rows may leave out their end tags.
+    assert.equal(
+      sanitize('<table><tr><td>First</table><p>Next</p>'),
+      '<table><tr><td>First</table><p>Next</p>'
+    )
   })
 
   it('treats a lone "<" as text', () => {

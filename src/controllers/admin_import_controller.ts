@@ -120,6 +120,8 @@ export default class AdminImportController {
     const credentials = this.storedCredentials(ctx, adapter)
     if (!credentials) return this.toConnect(ctx, adapter)
 
+    if (this.missingKey(ctx, credentials)) return ctx.response.redirect().back()
+
     const job = await ImportJob.create({
       userId: (ctx as any).auth?.user?.id ?? null,
       platform: adapter.name(),
@@ -134,6 +136,17 @@ export default class AdminImportController {
     await dispatchImport(job)
 
     return redirectToRoute(ctx.response, 'escalated.admin.import.progress', { jobId: job.id })
+  }
+
+  /** Whether a job could not store the credentials for want of an application key; flashes why. */
+  protected missingKey(ctx: HttpContext, credentials: unknown): boolean {
+    try {
+      encryptJson(credentials)
+      return false
+    } catch (error: any) {
+      ctx.session.flash('error', error.message)
+      return true
+    }
   }
 
   /** GET /admin/import/progress/:jobId — the job the Progress screen polls. */
@@ -223,13 +236,7 @@ export default class AdminImportController {
       return ctx.response.redirect().back()
     }
 
-    try {
-      // Encrypted again as the job is saved; this finds a missing application key.
-      encryptJson(credentials)
-    } catch (error: any) {
-      ctx.session.flash('error', error.message)
-      return ctx.response.redirect().back()
-    }
+    if (this.missingKey(ctx, credentials)) return ctx.response.redirect().back()
 
     const job = await ImportJob.create({
       userId: (ctx as any).auth?.user?.id ?? null,

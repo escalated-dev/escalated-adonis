@@ -152,13 +152,16 @@ describe('TwoFactorService — recovery codes', () => {
 describe('TwoFactorService — secret encryption at rest', () => {
   const service = new TwoFactorService()
 
-  const before = process.env.APP_KEY
+  const before = { ...process.env }
   beforeEach(() => {
     process.env.APP_KEY = 'an-application-key'
+    delete process.env.ESCALATED_APP_KEY
   })
   afterEach(() => {
-    if (before === undefined) delete process.env.APP_KEY
-    else process.env.APP_KEY = before
+    for (const name of ['APP_KEY', 'ESCALATED_APP_KEY']) {
+      if (before[name] === undefined) delete process.env[name]
+      else process.env[name] = before[name]
+    }
   })
 
   it('refuses to encrypt without an application key', () => {

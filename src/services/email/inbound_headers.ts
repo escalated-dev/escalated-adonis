@@ -54,6 +54,14 @@ export function addressesIn(value: string | null | undefined): string[] {
   return String(value ?? '').match(ADDRESS) ?? []
 }
 
+/** The first address in a header value such as `Dana <dana@example.com>`, or ''. For a sender, see senderAddress(). */
+export function firstAddress(value: string | null | undefined): string {
+  const text = String(value ?? '')
+  const angled = text.match(/<([^<>\s]+@[^<>\s]+)>/)
+  if (angled) return angled[1]
+  return addressesIn(text)[0] ?? ''
+}
+
 /** Exactly one address, its local part quoted or not. */
 const ONE_ADDRESS = /^(?:"(?:[^"\\\p{Cc}]|\\\P{Cc})*"|[^\s"<>()@,;:\\]+)@[^\s"<>()@,;:\\]+$/u
 
@@ -80,7 +88,7 @@ export function senderAddress(value: string): string {
         angles.length === 0
           ? address(bare)
           : angles.length === 1 && !bare.includes('@')
-            ? address(angles[0])
+            ? address(withoutComments(angles[0]))
             : ''
       if (angles.length > 0 || found !== '' || at) mailboxes.push(found)
       bare = ''
@@ -95,6 +103,8 @@ export function senderAddress(value: string): string {
         unclosed.add(char)
       } else {
         if (char === '"') bare += value.slice(i, end + 1)
+        // A comment counts as a space, so it cannot join two parts to an address.
+        else if (char === '(') bare += ' '
         else if (char === '<') {
           angles.push(value.slice(i + 1, end))
           // From here on, `bare` is what follows the brackets.
@@ -116,6 +126,21 @@ export function senderAddress(value: string): string {
   }
 
   return mailboxes.length === 1 ? mailboxes[0] : ''
+}
+
+/** The text with a space for each comment outside quotes. */
+function withoutComments(text: string): string {
+  let out = ''
+  for (let i = 0; i < text.length; i++) {
+    const end = text[i] === '"' || text[i] === '(' ? closingIndex(text, i) : -1
+    if (end === -1) {
+      out += text[i]
+    } else {
+      out += text[i] === '(' ? ' ' : text.slice(i, end + 1)
+      i = end
+    }
+  }
+  return out
 }
 
 /** Where the quote, comment or bracket opened at `start` closes, or -1. */

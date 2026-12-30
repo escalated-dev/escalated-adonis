@@ -194,7 +194,7 @@ function readTag(html: string, from: number) {
 
 /** Closes the nearest open `name` and what is open inside it, but nothing outside the table cell. */
 function close(open: string[], name: string): string {
-  const boundary = TABLE_PARTS.has(name) ? ['table'] : ['table', 'td', 'th']
+  const boundary = name === 'table' || TABLE_PARTS.has(name) ? ['table'] : ['table', 'td', 'th']
   let at = open.length - 1
   while (at >= 0 && open[at] !== name && !boundary.includes(open[at])) at--
   if (at < 0 || open[at] !== name) return ''

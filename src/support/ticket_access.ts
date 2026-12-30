@@ -267,13 +267,7 @@ export async function agentCanTakeTicket(
   ticket: { id: number },
   departmentId?: number
 ): Promise<boolean> {
-  let user: any
-  try {
-    user = await ticketUser(userId)
-  } catch {
-    // The user model cannot be read, so the pickers offer nobody either.
-    return false
-  }
+  const user = await ticketUser(userId)
   if (!(await passesStaffGate('isAgent', user)) && !(await passesStaffGate('isAdmin', user))) {
     return false
   }

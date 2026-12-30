@@ -199,12 +199,21 @@ test.group('Admin import wizard', (group) => {
     const { default: app } = await import('@adonisjs/core/services/app')
     const configured = app.config.get('app.appKey', undefined)
     try {
+      // Leaves credentials in the session as a release without the check did.
+      process.env.APP_KEY = 'escalated-fallback-key-not-secure'
+      await connect()
       delete process.env.APP_KEY
       delete process.env.ESCALATED_APP_KEY
       app.config.set('app.appKey', undefined)
       const visit = await connect()
       assert.equal(visit.status, 422)
       assert.match(visit.body.error, /application key/)
+      const begun = await client.visit('POST', `${BASE}/fakedesk/start`, {
+        data: { field_mappings: FIELD_MAPPINGS },
+        referer: `${BASE}/fakedesk/mapping`,
+      })
+      assert.equal(begun.status, 302, JSON.stringify(begun.body))
+      assert.equal(begun.location, `${BASE}/fakedesk/mapping`)
       const posted = await client.visit('POST', BASE, {
         data: { platform: 'fakedesk', credentials: CREDENTIALS },
         referer: BASE,

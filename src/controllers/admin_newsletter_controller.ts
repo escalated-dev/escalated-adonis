@@ -74,13 +74,12 @@ export default class AdminNewsletterController {
         }
       }
 
-      const newsletter = await Newsletter.create({
-        ...this.beforePlanning(data),
-        createdBy: userIdFromAuth(ctx.auth.user) as number | null,
-      })
-
+      const newsletter = new Newsletter()
+      const attributes = { ...data, createdBy: userIdFromAuth(ctx.auth.user) as number | null }
       if (data.status === 'sending') {
-        await this.planner.plan(newsletter)
+        await this.planner.plan(newsletter, attributes)
+      } else {
+        await newsletter.merge(attributes).save()
       }
 
       redirectToRoute(ctx.response, 'escalated.admin.newsletters.show', {
@@ -226,23 +225,22 @@ export default class AdminNewsletterController {
         if (!(await this.permissions.require(ctx, 'newsletters.send'))) return
       }
 
-      // Compared again on the locked row: it may have been scheduled or started
+      // Compared again as it is saved: it may have been scheduled or started
       // sending since it was loaded.
-      await Newsletter.transaction(async (trx) => {
-        const locked = await Newsletter.query({ client: trx })
-          .where('id', newsletter.id)
-          .forUpdate()
-          .first()
-        if (locked?.status !== newsletter.status) {
-          abort422('This newsletter has changed. Reload it and try again.')
-        }
-        newsletter.useTransaction(trx)
-        newsletter.merge(this.beforePlanning(data))
-        await newsletter.save()
-      })
-
+      const changed = 'This newsletter has changed. Reload it and try again.'
       if (data.status === 'sending') {
-        await this.planner.plan(newsletter)
+        if (!(await this.planner.plan(newsletter, data))) abort422(changed)
+      } else {
+        await Newsletter.transaction(async (trx) => {
+          const locked = await Newsletter.query({ client: trx })
+            .where('id', newsletter.id)
+            .forUpdate()
+            .first()
+          if (locked?.status !== newsletter.status) abort422(changed)
+          newsletter.useTransaction(trx)
+          newsletter.merge(data)
+          await newsletter.save()
+        })
       }
 
       redirectToRoute(ctx.response, 'escalated.admin.newsletters.show', {
@@ -266,11 +264,6 @@ export default class AdminNewsletterController {
     } catch (error) {
       return this.handleValidation(ctx, error)
     }
-  }
-
-  /** A draft until the planner starts it, so nobody sees it as sending without deliveries. */
-  private beforePlanning<T extends { status: string }>(data: T): T {
-    return data.status === 'sending' ? { ...data, status: 'draft' } : data
   }
 
   private requireEditable(newsletter: Newsletter): void {

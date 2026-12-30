@@ -248,4 +248,42 @@ test.group('Newsletters', (group) => {
     assert.deepEqual(await statuses(), ['sending', 'sending'])
     assert.deepEqual([due.summaryTotal, draft.summaryTotal], [1, 1])
   })
+
+  test('what is sent is what the sender saved, or the sender is told', async ({ assert }) => {
+    const { default: Newsletter } = await import('../../src/models/newsletter/newsletter.js')
+    const { default: Resolver } =
+      await import('../../src/services/newsletter/contact_segment_resolver.js')
+    const client = new InertiaClient(running.baseUrl, { user: TEST_USERS.admin })
+    const resolve = Resolver.prototype.resolveSendable
+
+    /** Presses "send now" while `meanwhile` happens to the newsletter. */
+    const send = async (meanwhile: Record<string, unknown>) => {
+      const newsletter = await createNewsletter()
+      Resolver.prototype.resolveSendable = async function (list) {
+        await Newsletter.query().where('id', newsletter.id).update(meanwhile)
+        return resolve.call(this, list)
+      }
+      const edit = `${NEWSLETTERS}/${newsletter.id}/edit`
+      try {
+        const visit = await client.visit('PUT', `${NEWSLETTERS}/${newsletter.id}`, {
+          data: {
+            subject: 'Sent',
+            from_email: 'news@example.test',
+            target_list_id: newsletter.targetListId,
+            body_markdown: 'Sent text',
+            status: 'sending',
+          },
+          referer: edit,
+        })
+        await newsletter.refresh()
+        return [visit.location === edit, newsletter.status, newsletter.bodyMarkdown]
+      } finally {
+        Resolver.prototype.resolveSendable = resolve
+      }
+    }
+
+    assert.deepEqual(await send({ body_markdown: 'Edited' }), [false, 'sending', 'Sent text'])
+    const refused = await send({ status: 'scheduled', body_markdown: 'Edited' })
+    assert.deepEqual(refused, [true, 'scheduled', 'Edited'])
+  })
 })

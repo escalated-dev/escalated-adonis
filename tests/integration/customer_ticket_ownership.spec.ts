@@ -228,4 +228,26 @@ test.group('Customer ticket ownership', (group) => {
       await running.db.from('escalated_replies').where('ticket_id', ticket.id).delete()
     }
   })
+
+  test('a failed staff lookup is an error, not an ineligible assignee', async ({ assert }) => {
+    const { default: AssignmentService } = await import('../../src/services/assignment_service.js')
+    const { getConfig } = await import('../../src/helpers/config.js')
+    const ticket = await ticketFor(TEST_USERS.customer.id)
+    const config = getConfig() as any
+    const { userModel } = config
+    config.userModel = class {
+      static async find() {
+        throw new Error('database is down')
+      }
+    }
+    let error: any
+    try {
+      await new AssignmentService().assign(ticket, TEST_USERS.agent.id)
+    } catch (thrown) {
+      error = thrown
+    } finally {
+      config.userModel = userModel
+    }
+    assert.equal(error?.message, 'database is down')
+  })
 })
