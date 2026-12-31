@@ -507,6 +507,13 @@ test.group('Widget API contract', (group) => {
     assert.equal(polled.data.ended, true)
     const rated = await api('POST', `/chat/${id}/rate`, { rating: 5 })
     assert.equal(rated.status, 200, rated.text)
+
+    for (const rating of [2.5, 6, ['x'], { toString: 1 }]) {
+      const bad = await api('POST', `/chat/${id}/rate`, { rating })
+      assert.equal(bad.status, 400, `${JSON.stringify(rating)} ${bad.text}`)
+    }
+    const odd = await api('POST', `/chat/${id}/rate`, { rating: 3, comment: ['x'] })
+    assert.equal(odd.status, 200, odd.text)
   })
 
   test('the new chat routes get CORS for an allowed site', async ({ assert }) => {

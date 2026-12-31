@@ -9,6 +9,7 @@ import { sanitizeWidgetMetadata } from '../support/widget_metadata.js'
 import { WIDGET_ORIGIN } from '../support/widget_origins.js'
 import { activeDepartmentId, isAgentReply } from '../support/widget_contract.js'
 import { getConfig } from '../helpers/config.js'
+import { ratingValue, textOrNull } from '../support/request_fields.js'
 import { resolveUserModel } from '../support/user_model.js'
 import Ticket from '../models/ticket.js'
 import {
@@ -313,11 +314,12 @@ export default class WidgetChatController {
       return ended(ctx, 'Chat must be ended before rating.')
     }
 
-    if (!rating || rating < 1 || rating > 5) {
+    const value = ratingValue(rating)
+    if (value === null) {
       return error(ctx, 'rating is required (1-5)')
     }
 
-    await this.chatService.rateChat(session.id, rating, comment)
+    await this.chatService.rateChat(session.id, value, textOrNull(comment) ?? undefined)
 
     // Also load messages for context
     const messages = await Reply.query()

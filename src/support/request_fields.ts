@@ -22,6 +22,13 @@ export function offeredPriority(value: unknown): string | null {
   return typeof value === 'string' && offered.includes(value) ? value : null
 }
 
+/** A posted rating as a whole number from 1 to 5, or null. */
+export function ratingValue(value: unknown): number | null {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  const rating = Number(value)
+  return Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null
+}
+
 /** What is wrong with a required text field, or null. */
 export function requiredTextError(value: unknown, field: string, max?: number): string | null {
   const text = textOrNull(value)
