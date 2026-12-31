@@ -6,6 +6,10 @@
 
 - Automations and workflows only assign a ticket to staff who can see it, like escalation rules. Otherwise the ticket keeps its assignee and a warning is logged.
 
+### Fixed
+
+- A two-factor code sent as an object or a list is refused as a wrong code instead of answering 500, at sign-in and when setting two-factor up.
+
 ## [0.7.21] - 2026-12-30
 
 ### Security
