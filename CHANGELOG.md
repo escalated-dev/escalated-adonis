@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- The customer and guest ticket forms check what they are sent. A missing subject, description or reply, a subject of more than 255 characters, or a value of the wrong type goes back to the form with an error instead of answering 500. A department or priority the form does not offer is left out.
 - A two-factor code sent as an object or a list is refused as a wrong code instead of answering 500, at sign-in and when setting two-factor up.
 
 ## [0.7.21] - 2026-12-30

@@ -9,6 +9,8 @@ import { getRenderer } from '../rendering/renderer.js'
 import { redirectToRoute } from '../support/routing.js'
 import { customerTicket, customerTicketPage } from '../support/customer_ticket.js'
 import { t } from '../support/i18n.js'
+import { offeredPriority, requiredTextError, textOrNull } from '../support/request_fields.js'
+import { activeDepartmentId } from '../support/widget_contract.js'
 
 export default class CustomerTicketsController {
   protected ticketService = new TicketService()
@@ -19,7 +21,13 @@ export default class CustomerTicketsController {
    */
   async index(ctx: HttpContext) {
     const user = ctx.auth.user!
-    const filters = ctx.request.only(['status', 'search', 'sort_by', 'sort_dir'])
+    const input = ctx.request.only(['status', 'search', 'sort_by', 'sort_dir'])
+    const filters = {
+      status: textOrNull(input.status) ?? undefined,
+      search: textOrNull(input.search) ?? undefined,
+      sort_by: textOrNull(input.sort_by) ?? undefined,
+      sort_dir: textOrNull(input.sort_dir) ?? undefined,
+    }
 
     const tickets = await this.ticketService.list(filters, user as any)
 
@@ -54,21 +62,29 @@ export default class CustomerTicketsController {
     const data = request.only(['subject', 'description', 'priority', 'department_id'])
     const attachments = request.files('attachments')
 
+    const errors: Record<string, string> = {}
+    const subjectError = requiredTextError(data.subject, 'subject', 255)
+    if (subjectError) errors.subject = subjectError
+    const descriptionError = requiredTextError(data.description, 'description')
+    if (descriptionError) errors.description = descriptionError
+
     // Custom field values are checked before the ticket is written.
     const custom = await this.customFields.validateTicketInput(
       request.input('custom_fields'),
       'create'
     )
-    if (Object.keys(custom.errors).length > 0) {
-      session.flash('errors', custom.errors)
+    Object.assign(errors, custom.errors)
+    if (Object.keys(errors).length > 0) {
+      session.flash('errors', errors)
       return response.redirect().back()
     }
 
     const ticket = await this.ticketService.create(user as any, {
       subject: data.subject,
       description: data.description,
-      priority: data.priority,
-      departmentId: data.department_id,
+      // A priority or department the form does not offer is left out, as on the guest form.
+      priority: offeredPriority(data.priority) ?? undefined,
+      departmentId: await activeDepartmentId(data.department_id),
       attachments,
     })
     await this.customFields.saveTicketValues(ticket.id, custom.values)
@@ -117,6 +133,12 @@ export default class CustomerTicketsController {
 
     const { body } = ctx.request.only(['body'])
     const attachments = ctx.request.files('attachments')
+
+    const bodyError = requiredTextError(body, 'body')
+    if (bodyError) {
+      ctx.session.flash('errors', { body: bodyError })
+      return ctx.response.redirect().back()
+    }
 
     await this.ticketService.reply(ticket, user as any, body, attachments)
 

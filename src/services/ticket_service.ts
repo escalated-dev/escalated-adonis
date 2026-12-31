@@ -24,6 +24,7 @@ import {
 import AttachmentService from './attachment_service.js'
 import ImportContext from '../support/import_context.js'
 import { applyListFilters } from '../support/ticket_list_filters.js'
+import { offeredPriority } from '../support/request_fields.js'
 
 export default class TicketService {
   constructor(protected attachmentService: AttachmentService = new AttachmentService()) {}
@@ -64,7 +65,7 @@ export default class TicketService {
       subject: data.subject,
       description: data.description,
       status: 'open' as TicketStatus,
-      priority: (data.priority || config.defaultPriority) as TicketPriority,
+      priority: (data.priority || config.defaultPriority || 'medium') as TicketPriority,
       ticketType: Ticket.TYPES.includes(data.ticketType as any) ? data.ticketType! : 'question',
       channel: data.channel || 'web',
       departmentId: data.departmentId ?? null,
@@ -202,13 +203,7 @@ export default class TicketService {
         })
       : null
 
-    const priorities: readonly string[] = config.priorities?.length
-      ? config.priorities
-      : ['low', 'medium', 'high', 'urgent', 'critical']
-    const priority =
-      data.priority && priorities.includes(data.priority)
-        ? data.priority
-        : config.defaultPriority || 'medium'
+    const priority = offeredPriority(data.priority) ?? (config.defaultPriority || 'medium')
 
     const ticket = await Ticket.create({
       accountType: account?.type ?? null,
