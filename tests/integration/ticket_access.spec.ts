@@ -91,6 +91,64 @@ test.group('Configurable ticket access', (group) => {
     assert.equal(visibleTicket.priority, 'high')
   })
 
+  test('automations and workflows assign only staff who can see the ticket', async ({
+    assert,
+    cleanup,
+  }) => {
+    const { default: Automation } = await import('../../src/models/automation.js')
+    const { default: AutomationRunner } = await import('../../src/services/automation_runner.js')
+    const { default: WorkflowEngine } = await import('../../src/services/workflow_engine.js')
+    const { db } = running
+    cleanup(async () => {
+      await db.from('escalated_automations').delete()
+      await db.from('escalated_workflow_logs').delete()
+      await db.from('escalated_workflows').delete()
+      await visible.merge({ assignedTo: null }).save()
+      await hidden.merge({ assignedTo: TEST_USERS.agent.id }).save()
+    })
+
+    const ways = {
+      automation: async (_ticket: any, value: number) => {
+        await db.from('escalated_automations').delete()
+        await Automation.create({
+          name: 'Assign',
+          conditions: [{ field: 'subject_contains', value: 'Visibility' }],
+          actions: [{ type: 'assign', value }],
+          active: true,
+          position: 0,
+        } as any)
+        await new AutomationRunner().run()
+      },
+      workflow: async (ticket: any, value: number) => {
+        await db.from('escalated_workflows').delete()
+        await db.table('escalated_workflows').insert({
+          name: 'Assign',
+          trigger_event: 'ticket.created',
+          conditions: JSON.stringify({}),
+          actions: JSON.stringify([{ type: 'assign_agent', value: String(value) }]),
+          is_active: true,
+          position: 0,
+        })
+        await new WorkflowEngine().processEvent('ticket.created', ticket)
+      },
+    }
+
+    for (const [way, assign] of Object.entries(ways)) {
+      await visible.merge({ assignedTo: null }).save()
+      await hidden.merge({ assignedTo: null }).save()
+      for (const [ticket, user, expected] of [
+        [visible, TEST_USERS.customer, null],
+        [hidden, TEST_USERS.agent, null],
+        [visible, TEST_USERS.agent, TEST_USERS.agent.id],
+      ] as const) {
+        await assign(ticket, user.id)
+        await ticket.refresh()
+        assert.equal(ticket.assignedTo, expected, `${way}: ${user.name}`)
+      }
+      await db.from('escalated_automations').delete()
+    }
+  })
+
   test('scopes token-owner API queries', async ({ assert }) => {
     const { default: ApiToken } = await import('../../src/models/api_token.js')
     const { plainTextToken } = await ApiToken.createToken(TEST_USERS.agent, 'Access', ['agent'])

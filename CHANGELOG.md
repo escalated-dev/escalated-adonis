@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- Automations and workflows only assign a ticket to staff who can see it, like escalation rules. Otherwise the ticket keeps its assignee and a warning is logged.
+
 ## [0.7.21] - 2026-12-30
 
 ### Security
