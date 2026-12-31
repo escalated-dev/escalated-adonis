@@ -375,6 +375,32 @@ test.group('Widget API contract', (group) => {
     assert.equal(sent.data.message.body, 'Still here')
   })
 
+  test('a chat refuses a name, subject or message that is not text', async ({ assert }) => {
+    for (const value of [['x'], { toString: 1 }, 5]) {
+      for (const field of ['name', 'subject', 'message']) {
+        const refused = await api('POST', '/chat/start', preChat({ [field]: value }))
+        assert.equal(refused.status, 400, `${field} ${JSON.stringify(value)} ${refused.text}`)
+      }
+      const email = await api('POST', '/chat/start', preChat({ email: value }))
+      assert.equal(email.status, 422, email.text)
+    }
+    const long = await api('POST', '/chat/start', preChat({ name: 'x'.repeat(256) }))
+    assert.equal(long.status, 400, long.text)
+
+    const started = await api('POST', '/chat/start', preChat())
+    for (const body of [['x'], { a: 1 }, 5]) {
+      const refused = await api('POST', `/chat/${started.data.id}/messages`, { body })
+      assert.equal(refused.status, 400, `${JSON.stringify(body)} ${refused.text}`)
+    }
+  })
+
+  test('chat availability ignores a department id that is not a number', async ({ assert }) => {
+    for (const query of ['department_id[]=a', 'department_id[a]=1', 'department_id=none']) {
+      const response = await api('GET', `/chat/availability?${query}`)
+      assert.equal(response.status, 200, `${query} ${response.text}`)
+    }
+  })
+
   test('a visitor message needs a body', async ({ assert }) => {
     const started = await api('POST', '/chat/start', preChat())
 

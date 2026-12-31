@@ -7,7 +7,7 @@ import Reply from '../models/reply.js'
 import type ChatSession from '../models/chat_session.js'
 import { sanitizeWidgetMetadata } from '../support/widget_metadata.js'
 import { WIDGET_ORIGIN } from '../support/widget_origins.js'
-import { activeDepartmentId, isAgentReply } from '../support/widget_contract.js'
+import { activeDepartmentId, isAgentReply, parseDepartmentId } from '../support/widget_contract.js'
 import { getConfig } from '../helpers/config.js'
 import { ratingValue, textOrNull } from '../support/request_fields.js'
 import { resolveUserModel } from '../support/user_model.js'
@@ -51,7 +51,7 @@ export default class WidgetChatController {
    * GET /widget/chat/availability — Check if live chat is available.
    */
   async availability(ctx: HttpContext) {
-    const departmentId = ctx.request.input('department_id')
+    const departmentId = parseDepartmentId(ctx.request.input('department_id')) ?? undefined
     const available = await this.availabilityService.isAvailable(departmentId)
     const queueLength = await this.availabilityService.queueLength(departmentId)
 
@@ -74,8 +74,14 @@ export default class WidgetChatController {
       'metadata',
     ])
 
-    if (data.message !== undefined && data.message !== null && typeof data.message !== 'string') {
-      return error(ctx, 'message must be text')
+    for (const field of ['name', 'subject', 'message'] as const) {
+      const value = data[field]
+      if (value !== undefined && value !== null && typeof value !== 'string') {
+        return error(ctx, `${field} must be text`)
+      }
+      if (field !== 'message' && value && value.length > 255) {
+        return error(ctx, `${field} may not be longer than 255 characters`)
+      }
     }
 
     const hostMetadata = sanitizeWidgetMetadata(data.metadata, (ctx as any)[WIDGET_ORIGIN] ?? null)
@@ -225,6 +231,9 @@ export default class WidgetChatController {
 
     if (!body) {
       return error(ctx, 'body is required')
+    }
+    if (typeof body !== 'string') {
+      return error(ctx, 'body must be text')
     }
 
     const reply = await this.chatService.sendMessage(
