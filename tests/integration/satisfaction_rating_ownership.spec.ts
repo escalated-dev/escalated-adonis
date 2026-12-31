@@ -77,10 +77,11 @@ test.group('Satisfaction rating ownership', (group) => {
   })
 
   test('only a whole number from 1 to 5 is stored as a rating', async ({ assert }) => {
-    const { issue } = await import('../../src/support/guest_access.js')
+    const { issue, markVerified } = await import('../../src/support/guest_access.js')
     const ticket = await resolvedTicketFor(TEST_USERS.customer.id)
     ticket.guestEmail = 'grace@example.com'
     await ticket.save()
+    await markVerified(ticket, ticket.guestEmail)
     const token = await issue(ticket)
 
     const customer = new InertiaClient(running.baseUrl, { user: TEST_USERS.customer })
