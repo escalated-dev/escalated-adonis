@@ -8,6 +8,7 @@ import {
   purgePreview,
   retentionSettings,
 } from '../support/data_retention.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 /** Laravel's `boolean` rule: true, false, 1, 0, "1", "0". */
 function toBoolean(value: unknown): boolean | undefined {
@@ -50,7 +51,7 @@ export default class AdminDataRetentionController {
     }
 
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 

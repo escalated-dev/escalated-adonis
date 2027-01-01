@@ -18,6 +18,7 @@ import {
   userIdFromAuth,
   abort422,
 } from '../support/newsletter_http.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 export default class AdminNewsletterListController {
   private readonly permissions = new NewsletterPermissionService()
@@ -211,7 +212,7 @@ export default class AdminNewsletterListController {
 
   private handleValidation(ctx: HttpContext, error: unknown) {
     if (error instanceof NewsletterValidationError) {
-      ctx.session.flash('errors', error.errors)
+      flashFormErrors(ctx.session, error.errors)
       return ctx.response.redirect().back()
     }
     throw error

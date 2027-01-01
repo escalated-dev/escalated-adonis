@@ -10,6 +10,7 @@ import {
   isStatusCategory,
   type StatusCategory,
 } from '../support/custom_statuses.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 type StatusInput = {
   label: string
@@ -57,7 +58,7 @@ export default class AdminStatusesController {
   async store({ request, response, session }: HttpContext) {
     const { input, errors } = this.validate(request.all())
     if (!input) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -114,7 +115,7 @@ export default class AdminStatusesController {
       errors.category = t('admin.status_system_category')
     }
     if (!input || Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 

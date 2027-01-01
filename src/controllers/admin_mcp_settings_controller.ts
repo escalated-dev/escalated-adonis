@@ -9,6 +9,7 @@ import {
   requestOrigin,
 } from '../support/mcp_settings.js'
 import { adminBasePath } from '../support/embed.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 /** Laravel's `boolean` rule: true, false, 1, 0, "1", "0" (and "true"/"false"). */
 function toBoolean(value: unknown): boolean | undefined {
@@ -48,7 +49,7 @@ export default class AdminMcpSettingsController {
     }
 
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 

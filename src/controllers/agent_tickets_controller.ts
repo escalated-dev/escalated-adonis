@@ -26,6 +26,7 @@ import { ESCALATED_EVENTS } from '../events/index.js'
 import { assignableAgents, ticketAssignee } from '../support/assignable_agents.js'
 import type { RequesterTicketSummary } from '../models/ticket.js'
 import { aiPageProp } from '../services/ai/ai_settings.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 export default class AgentTicketsController {
   protected ticketService = new TicketService()
@@ -276,7 +277,7 @@ export default class AgentTicketsController {
       'update'
     )
     if (Object.keys(custom.errors).length > 0) {
-      ctx.session.flash('errors', custom.errors)
+      flashFormErrors(ctx.session, custom.errors)
       return ctx.response.redirect().back()
     }
 
@@ -482,7 +483,7 @@ export default class AgentTicketsController {
 
     const until = await this.snoozeUntil(snoozedUntil)
     if (!until) {
-      ctx.session.flash('errors', {
+      flashFormErrors(ctx.session, {
         snoozed_until: 'The snooze time must be a date in the future.',
       })
       return ctx.response.redirect().back()
