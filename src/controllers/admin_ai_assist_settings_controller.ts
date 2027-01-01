@@ -7,6 +7,7 @@ import { AiProviderError, aiDriverFor, type AiTarget } from '../services/ai/ai_d
 import { targetOf } from '../services/ai/ai_assist.js'
 import { userDisplayName } from '../services/ai/ticket_context.js'
 import { aiSetting, aiSettings, saveAiSettings } from '../services/ai/ai_settings.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 export const USAGE_LIMIT = 100
 
@@ -176,7 +177,7 @@ export default class AdminAiAssistSettingsController {
     }
 
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -190,7 +191,7 @@ export default class AdminAiAssistSettingsController {
   async storeConnection({ request, response, session }: HttpContext) {
     const { fields, errors } = this.validateConnection(request.all())
     if (!fields) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -210,7 +211,7 @@ export default class AdminAiAssistSettingsController {
 
     const { fields, errors } = this.validateConnection(request.all())
     if (!fields) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -222,7 +223,7 @@ export default class AdminAiAssistSettingsController {
     } else if (key !== '') {
       await connection.setApiKey(key)
     } else if (connection.hasApiKey() && movesKey(savedBaseUrl, fields.baseUrl)) {
-      session.flash('errors', { api_key: KEY_AGAIN })
+      flashFormErrors(session, { api_key: KEY_AGAIN })
       return response.redirect().back()
     }
 

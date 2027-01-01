@@ -7,6 +7,7 @@ import CustomObjectRecord from '../models/custom_object_record.js'
 import { isNumeric, isValidDate } from '../services/custom_field_service.js'
 import { getRenderer } from '../rendering/renderer.js'
 import { redirectToRoute } from '../support/routing.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -43,7 +44,7 @@ export default class AdminCustomObjectsController {
     const input = request.only(['name', 'slug', 'fields_schema'])
     const { errors, attributes } = await this.validate(input)
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -67,7 +68,7 @@ export default class AdminCustomObjectsController {
     const input = request.only(['name', 'slug', 'fields_schema'])
     const { errors, attributes } = await this.validate(input, object.id)
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -109,7 +110,7 @@ export default class AdminCustomObjectsController {
     const data = request.input('data')
     const errors = this.validateRecord(object, data)
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -125,7 +126,7 @@ export default class AdminCustomObjectsController {
     const data = request.input('data')
     const errors = this.validateRecord(object, data)
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 

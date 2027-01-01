@@ -4,6 +4,7 @@ import AuditService from '../services/audit_service.js'
 import { AUDIT_ACTIONS } from '../support/audit_events.js'
 import { getRenderer } from '../rendering/renderer.js'
 import { isMaskedSecret, maskSecret } from '../support/secret_mask.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 /** Stored secrets the page only sees as a mask. */
 const SECRET_KEYS = ['sso_jwt_secret', 'sso_oauth_client_secret'] as const
@@ -123,7 +124,7 @@ export default class AdminSsoSettingsController {
     }
 
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 

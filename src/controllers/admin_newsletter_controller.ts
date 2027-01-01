@@ -27,6 +27,7 @@ import {
   userIdFromAuth,
   abort422,
 } from '../support/newsletter_http.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 export default class AdminNewsletterController {
   private readonly permissions = new NewsletterPermissionService()
@@ -70,7 +71,7 @@ export default class AdminNewsletterController {
       if (['scheduled', 'sending'].includes(data.status)) {
         if (!(await this.permissions.require(ctx, 'newsletters.send'))) return
         if (!(await mailConfigured())) {
-          ctx.session.flash('errors', { from_email: 'Outbound mail is not configured.' })
+          flashFormErrors(ctx.session, { from_email: 'Outbound mail is not configured.' })
           return ctx.response.redirect().back()
         }
       }
@@ -383,7 +384,7 @@ export default class AdminNewsletterController {
       if (ctx.request.accepts(['html', 'json']) === 'json') {
         return ctx.response.unprocessableEntity(error.errors)
       }
-      ctx.session.flash('errors', error.errors)
+      flashFormErrors(ctx.session, error.errors)
       return ctx.response.redirect().back()
     }
     throw error

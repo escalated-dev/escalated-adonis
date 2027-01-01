@@ -8,6 +8,7 @@ import { getRenderer } from '../rendering/renderer.js'
 import { redirectToRoute } from '../support/routing.js'
 import { isValidTimezone } from '../support/business_hours.js'
 import { escalatedDb } from '../helpers/config.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
@@ -46,7 +47,7 @@ export default class AdminBusinessHoursController {
   async store({ request, response, session }: HttpContext) {
     const data = validated(request.all())
     if ('errors' in data) {
-      session.flash('errors', data.errors)
+      flashFormErrors(session, data.errors)
       return response.redirect().back()
     }
 
@@ -89,7 +90,7 @@ export default class AdminBusinessHoursController {
     const schedule = await BusinessSchedule.findOrFail(params.id)
     const data = validated(request.all())
     if ('errors' in data) {
-      session.flash('errors', data.errors)
+      flashFormErrors(session, data.errors)
       return response.redirect().back()
     }
 

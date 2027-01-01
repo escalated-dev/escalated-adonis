@@ -543,7 +543,7 @@ test.group('Two-factor authentication', (group) => {
       assert.equal(visit.status, 302, JSON.stringify(data))
       assert.equal(visit.location, CHALLENGE)
       const page = await client.visit('GET', CHALLENGE)
-      assert.property(page.body.flash.errors ?? {}, field)
+      assert.property(page.body.flash.inputErrorsBag ?? {}, field)
     }
     await passChallenge(client, secret)
 

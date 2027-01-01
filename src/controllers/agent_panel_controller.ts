@@ -18,6 +18,7 @@ import {
   unreadCount,
   type AgentStatusValue,
 } from '../services/agent_panel.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 const KB_DEFAULT_LIMIT = 10
 const KB_MAX_LIMIT = 20
@@ -33,7 +34,7 @@ function inertia(ctx: HttpContext): boolean {
 
 function invalid(ctx: HttpContext, field: string, message: string) {
   if (inertia(ctx)) {
-    ctx.session.flash('errors', { [field]: message })
+    flashFormErrors(ctx.session, { [field]: message })
     return ctx.response.redirect().back()
   }
   return ctx.response.status(422).json({ message, errors: { [field]: [message] } })

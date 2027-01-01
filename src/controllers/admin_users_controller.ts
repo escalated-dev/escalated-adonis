@@ -7,6 +7,7 @@ import { findHostUser, resolveUserModel } from '../support/user_model.js'
 import Role from '../models/role.js'
 import { escalatedDb } from '../helpers/config.js'
 import { rolesPermissionsEnabled } from '../support/access_features.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 /**
  * Surface enough of the host User table for an admin to grant or revoke
@@ -108,7 +109,7 @@ export default class AdminUsersController {
     // its answer to a failed form visit: back, with the errors by key.
     const raw = request.all().role_ids
     const invalid = (errors: Record<string, string>) => {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
     if (raw === undefined || raw === null) {

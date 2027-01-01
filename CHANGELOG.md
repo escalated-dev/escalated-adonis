@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Forms show their field errors with the standard Inertia adapter. Most screens stored them under a name that the adapter does not read, so a refused form came back without a message unless the application shared `errors` itself.
 - Single sign-on answers a SAML response or a JWT that is not text with 403, as any other one it refuses, instead of 500.
 - The widget chat refuses a name, subject or message that is not text with 400 instead of answering 500 or storing it, and the chat availability check ignores a department id that is not a number.
 - A ticket or chat rating is a whole number from 1 to 5. The customer and guest ticket pages stored any number, such as 99, and other values answered 500.

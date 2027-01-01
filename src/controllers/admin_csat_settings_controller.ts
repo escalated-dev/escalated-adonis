@@ -1,6 +1,7 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import EscalatedSetting from '../models/escalated_setting.js'
 import { getRenderer } from '../rendering/renderer.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 const SCALES = ['1-3', '1-5']
 const TRIGGERS = ['on_resolve', 'delayed', 'manual']
@@ -56,7 +57,7 @@ export default class AdminCsatSettingsController {
     }
 
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 

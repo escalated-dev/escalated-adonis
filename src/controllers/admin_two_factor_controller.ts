@@ -16,6 +16,7 @@ import {
 } from '../support/two_factor.js'
 import { useSubmittedCode } from '../support/two_factor_code.js'
 import TwoFactorSession from '../support/two_factor_session.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 /**
  * Two-factor enrolment (TOTP + recovery codes) for the signed-in staff user,
@@ -101,7 +102,7 @@ export default class AdminTwoFactorController {
     const input = ctx.request.input('code')
     const code = typeof input === 'string' ? input.trim() : ''
     if (!/^\d{6}$/.test(code)) {
-      ctx.session.flash('errors', { code: 'Enter the 6-digit code from your authenticator app.' })
+      flashFormErrors(ctx.session, { code: 'Enter the 6-digit code from your authenticator app.' })
       return ctx.response.redirect().back()
     }
 
@@ -113,13 +114,13 @@ export default class AdminTwoFactorController {
       .first()
 
     if (!record) {
-      ctx.session.flash('errors', { code: 'No pending two-factor setup found.' })
+      flashFormErrors(ctx.session, { code: 'No pending two-factor setup found.' })
       return ctx.response.redirect().back()
     }
 
     // Records the code's time step, so the code cannot be replayed at the challenge.
     if (!(await consumeCode(record, code))) {
-      ctx.session.flash('errors', { code: 'Invalid verification code.' })
+      flashFormErrors(ctx.session, { code: 'Invalid verification code.' })
       return ctx.response.redirect().back()
     }
 
@@ -181,7 +182,7 @@ export default class AdminTwoFactorController {
       return { code: 'Two-factor authentication has just changed. Reload the page and try again.' }
     })
     if (errors) {
-      ctx.session.flash('errors', errors)
+      flashFormErrors(ctx.session, errors)
       return ctx.response.redirect().back()
     }
 
@@ -222,7 +223,7 @@ export default class AdminTwoFactorController {
       return null
     })
     if (errors) {
-      ctx.session.flash('errors', errors)
+      flashFormErrors(ctx.session, errors)
       return ctx.response.redirect().back()
     }
 

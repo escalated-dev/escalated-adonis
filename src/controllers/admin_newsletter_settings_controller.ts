@@ -12,6 +12,7 @@ import {
   requiredInteger,
   requiredString,
 } from '../support/newsletter_http.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 const SETTING_KEYS = {
   default_from: 'string',
@@ -73,7 +74,7 @@ export default class AdminNewsletterSettingsController {
       redirectToRoute(ctx.response, 'escalated.admin.newsletters.settings.show')
     } catch (error) {
       if (error instanceof NewsletterValidationError) {
-        ctx.session.flash('errors', error.errors)
+        flashFormErrors(ctx.session, error.errors)
         return ctx.response.redirect().back()
       }
       throw error
