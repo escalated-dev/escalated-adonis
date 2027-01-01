@@ -27,6 +27,9 @@ test.group('Ticket form fields', (group) => {
     await running.db
       .from('escalated_settings')
       .update({ created_at: sqlTimestamp(), updated_at: sqlTimestamp() })
+    // The database is shared: another spec may have left a required field.
+    await running.db.from('escalated_custom_field_values').delete()
+    await running.db.from('escalated_custom_fields').delete()
   })
 
   group.each.timeout(30_000)
