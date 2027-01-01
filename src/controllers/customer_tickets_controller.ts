@@ -34,7 +34,7 @@ export default class CustomerTicketsController {
 
     return getRenderer().render(ctx, 'Escalated/Customer/Index', {
       tickets: customerTicketPage(tickets),
-      filters: ctx.request.only(['status', 'search']),
+      filters: { status: filters.status, search: filters.search },
     })
   }
 
