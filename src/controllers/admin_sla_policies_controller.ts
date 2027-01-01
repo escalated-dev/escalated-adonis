@@ -6,6 +6,7 @@ import { redirectToRoute } from '../support/routing.js'
 import { t } from '../support/i18n.js'
 import { formRecord } from '../support/form_record.js'
 import { scheduleOptions, scheduleReference } from '../support/business_schedule_reference.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 export default class AdminSlaPoliciesController {
   async index(ctx: HttpContext) {
@@ -34,7 +35,7 @@ export default class AdminSlaPoliciesController {
 
     const schedule = await scheduleReference(request.all())
     if ('errors' in schedule) {
-      session.flash('errors', schedule.errors)
+      flashFormErrors(session, schedule.errors)
       return response.redirect().back()
     }
     await SlaPolicy.create({
@@ -76,7 +77,7 @@ export default class AdminSlaPoliciesController {
 
     const schedule = await scheduleReference(request.all())
     if ('errors' in schedule) {
-      session.flash('errors', schedule.errors)
+      flashFormErrors(session, schedule.errors)
       return response.redirect().back()
     }
     policy.merge({

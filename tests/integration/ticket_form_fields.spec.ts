@@ -62,10 +62,10 @@ test.group('Ticket form fields', (group) => {
     return (await ticketWith(subject))!
   }
 
-  /** The errors the form page shows after `visit` sent the visitor back. */
+  /** The errors the Inertia adapter gives the form page once the visitor is back on it. */
   async function errorsAfter(client: InertiaClient, page: string) {
     const shown = await client.visit('GET', page)
-    return shown.body.flash.errors ?? {}
+    return shown.body.flash.inputErrorsBag ?? {}
   }
 
   test('a customer ticket needs a subject and a description as text', async ({ assert }) => {

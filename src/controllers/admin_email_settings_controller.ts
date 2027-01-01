@@ -7,6 +7,7 @@ import {
   notifyAgentsByEmail,
   notifyRequestersByEmail,
 } from '../services/ticket_mail_notifier.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 const DKIM_STATUSES = ['verified', 'pending', 'failed', 'unknown']
 
@@ -116,7 +117,7 @@ export default class AdminEmailSettingsController {
     }
 
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 

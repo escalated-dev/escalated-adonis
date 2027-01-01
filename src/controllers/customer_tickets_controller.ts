@@ -11,6 +11,7 @@ import { customerTicket, customerTicketPage } from '../support/customer_ticket.j
 import { t } from '../support/i18n.js'
 import { offeredPriority, requiredTextError, textOrNull } from '../support/request_fields.js'
 import { activeDepartmentId } from '../support/widget_contract.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 export default class CustomerTicketsController {
   protected ticketService = new TicketService()
@@ -75,7 +76,7 @@ export default class CustomerTicketsController {
     )
     Object.assign(errors, custom.errors)
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -136,7 +137,7 @@ export default class CustomerTicketsController {
 
     const bodyError = requiredTextError(body, 'body')
     if (bodyError) {
-      ctx.session.flash('errors', { body: bodyError })
+      flashFormErrors(ctx.session, { body: bodyError })
       return ctx.response.redirect().back()
     }
 

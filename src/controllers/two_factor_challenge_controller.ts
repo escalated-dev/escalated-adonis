@@ -6,6 +6,7 @@ import { requireAuthUser } from '../support/auth_user.js'
 import { confirmedEnrolment } from '../support/two_factor.js'
 import { useSubmittedCode } from '../support/two_factor_code.js'
 import TwoFactorSession from '../support/two_factor_session.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 /**
  * The second step after the host's password login: renders the shared
@@ -40,7 +41,7 @@ export default class TwoFactorChallengeController {
     const { code, recovery_code: recoveryCode } = ctx.request.only(['code', 'recovery_code'])
     const errors = await useSubmittedCode(ctx, record, code, recoveryCode, 'challenge')
     if (errors) {
-      ctx.session.flash('errors', errors)
+      flashFormErrors(ctx.session, errors)
       return ctx.response.redirect().toPath(challengePath)
     }
 

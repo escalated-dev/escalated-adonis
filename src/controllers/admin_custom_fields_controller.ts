@@ -4,6 +4,7 @@ import CustomFieldValue from '../models/custom_field_value.js'
 import CustomFieldService from '../services/custom_field_service.js'
 import { getRenderer } from '../rendering/renderer.js'
 import { redirectToRoute } from '../support/routing.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 const FIELDS = [
   'name',
@@ -64,7 +65,7 @@ export default class AdminCustomFieldsController {
       if (taken) errors.slug = 'The slug has already been taken.'
     }
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -106,7 +107,7 @@ export default class AdminCustomFieldsController {
       if (taken) errors.slug = 'The slug has already been taken.'
     }
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
@@ -144,7 +145,7 @@ export default class AdminCustomFieldsController {
           item.position !== ''
       )
     if (!valid) {
-      session.flash('errors', {
+      flashFormErrors(session, {
         positions: 'The positions field must be a list of {id, position}.',
       })
       return response.redirect().back()
@@ -153,7 +154,7 @@ export default class AdminCustomFieldsController {
     const ids = positions.map((item: any) => Number(item.id))
     const found = await CustomField.query().whereIn('id', ids)
     if (found.length !== new Set(ids).size) {
-      session.flash('errors', { positions: 'The selected field is invalid.' })
+      flashFormErrors(session, { positions: 'The selected field is invalid.' })
       return response.redirect().back()
     }
 

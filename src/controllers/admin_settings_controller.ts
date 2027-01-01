@@ -27,6 +27,7 @@ import {
   stripQuotedRequesterReplies,
   trustedAuthservIds,
 } from '../support/inbound_email_settings.js'
+import { flashFormErrors } from '../support/form_errors.js'
 
 /** The keys `update` saves, sent to the shared page as `supported_settings`. */
 const SAVED_KEYS = [
@@ -104,7 +105,7 @@ export default class AdminSettingsController {
   async update({ auth, request, response, session }: HttpContext) {
     const replyErrors = this.replySettingErrors(request)
     if (Object.keys(replyErrors).length > 0) {
-      session.flash('errors', replyErrors)
+      flashFormErrors(session, replyErrors)
       return response.redirect().back()
     }
 
@@ -363,7 +364,7 @@ export default class AdminSettingsController {
     }
 
     if (Object.keys(errors).length > 0) {
-      session.flash('errors', errors)
+      flashFormErrors(session, errors)
       return response.redirect().back()
     }
 
