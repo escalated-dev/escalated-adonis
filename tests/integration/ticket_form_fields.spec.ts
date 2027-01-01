@@ -132,7 +132,10 @@ test.group('Ticket form fields', (group) => {
     for (const filter of ['status', 'search', 'sort_by', 'sort_dir']) {
       const list = await customer.visit('GET', `/support?${filter}[]=a`)
       assert.equal(list.status, 200, filter)
+      assert.deepEqual(list.body.props.filters, {}, filter)
     }
+    const list = await customer.visit('GET', '/support?status=open&search=refund')
+    assert.deepEqual(list.body.props.filters, { status: 'open', search: 'refund' })
   })
 
   test('a guest ticket and a guest reply need their fields as text', async ({ assert }) => {
