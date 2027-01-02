@@ -86,14 +86,16 @@ test.group('Satisfaction rating ownership', (group) => {
 
     const customer = new InertiaClient(running.baseUrl, { user: TEST_USERS.customer })
     const guest = new InertiaClient(running.baseUrl)
-    for (const [client, page] of [
-      [customer, `/support/${ticket.reference}`],
-      [guest, `/support/guest/${token}`],
+    // The guest page sends no referrer.
+    for (const [client, page, referer] of [
+      [customer, `/support/${ticket.reference}`, `/support/${ticket.reference}`],
+      [guest, `/support/guest/${token}`, undefined],
     ] as const) {
       const url = `${page}/rate`
       for (const rating of [undefined, 0, 6, 99, 2.5, 'great', true, ['x'], { toString: 1 }]) {
-        const visit = await client.visit('POST', url, { data: { rating }, referer: page })
+        const visit = await client.visit('POST', url, { data: { rating }, referer })
         assert.equal(visit.status, 302, `${url} ${JSON.stringify(rating)}`)
+        assert.equal(visit.location, page)
         assert.lengthOf(await ratingsFor(ticket.id), 0, JSON.stringify(rating))
         const shown = await client.visit('GET', page)
         assert.property(shown.body.flash.inputErrorsBag ?? {}, 'rating', JSON.stringify(shown.body))
@@ -103,6 +105,7 @@ test.group('Satisfaction rating ownership', (group) => {
     const data = { rating: '4', comment: { toString: 1 } }
     const visit = await guest.visit('POST', `/support/guest/${token}/rate`, { data })
     assert.equal(visit.status, 302)
+    assert.equal(visit.location, `/support/guest/${token}`)
     const ratings = await ratingsFor(ticket.id)
     assert.equal(ratings[0].rating, 4)
     assert.isNull(ratings[0].comment)
