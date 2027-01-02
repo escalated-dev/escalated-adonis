@@ -2,6 +2,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import type Ticket from '../models/ticket.js'
 import SatisfactionRating from '../models/satisfaction_rating.js'
 import { t } from '../support/i18n.js'
+import { redirectToRoute } from '../support/routing.js'
 import { requireAuthUser } from '../support/auth_user.js'
 import { flashFormErrors } from '../support/form_errors.js'
 import { ratingValue, textOrNull } from '../support/request_fields.js'
@@ -54,7 +55,8 @@ export default class SatisfactionRatingController {
   }
 
   /**
-   * POST /support/guest/:token/rate — Rate a ticket as guest
+   * POST /support/guest/:token/rate — Rate a ticket as guest. Goes to the ticket by its
+   * token: that page sends no referrer to go back to.
    */
   async storeGuest({ params, request, response, session }: HttpContext) {
     const { ticketForToken } = await import('../support/guest_access.js')
@@ -65,19 +67,19 @@ export default class SatisfactionRatingController {
 
     if (!['resolved', 'closed'].includes(ticket.status)) {
       session.flash('error', t('rating.only_resolved_closed'))
-      return response.redirect().back()
+      return redirectToRoute(response, 'escalated.guest.tickets.show', { token: params.token })
     }
 
     const value = ratingValue(rating)
     if (value === null) {
       flashFormErrors(session, { rating: 'The rating must be between 1 and 5.' })
-      return response.redirect().back()
+      return redirectToRoute(response, 'escalated.guest.tickets.show', { token: params.token })
     }
 
     const existing = await SatisfactionRating.query().where('ticket_id', ticket.id).first()
     if (existing) {
       session.flash('error', t('rating.already_rated'))
-      return response.redirect().back()
+      return redirectToRoute(response, 'escalated.guest.tickets.show', { token: params.token })
     }
 
     await SatisfactionRating.create({
@@ -89,6 +91,6 @@ export default class SatisfactionRatingController {
     })
 
     session.flash('success', t('rating.thank_you'))
-    return response.redirect().back()
+    return redirectToRoute(response, 'escalated.guest.tickets.show', { token: params.token })
   }
 }

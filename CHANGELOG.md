@@ -10,6 +10,7 @@
 
 - Forms show their field errors with the standard Inertia adapter. Most screens stored them under a name that the adapter does not read, so a refused form came back without a message unless the application shared `errors` itself.
 - Ticket forms, the widget and the chat count an emoji as one character in their length limits. They refused some names and subjects that fit.
+- A guest who replies to or rates a ticket returns to that ticket, with any error shown. The page sends no referrer, so the guest was sent to the start page.
 - Single sign-on answers a SAML response or a JWT that is not text with 403, as any other one it refuses, instead of 500.
 - The widget chat refuses a name, subject or message that is not text with 400 instead of answering 500 or storing it, and the chat availability check ignores a department id that is not a number.
 - A ticket or chat rating is a whole number from 1 to 5. The customer and guest ticket pages stored any number, such as 99, and other values answered 500. The form shows an error for other values.

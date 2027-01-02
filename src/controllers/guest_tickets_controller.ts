@@ -150,7 +150,8 @@ export default class GuestTicketsController {
   }
 
   /**
-   * POST /support/guest/:token/reply — Reply to guest ticket
+   * POST /support/guest/:token/reply — Reply to guest ticket. Goes to the ticket by its
+   * token: that page sends no referrer to go back to.
    */
   async reply(ctx: HttpContext) {
     const { params, request, response, session } = ctx
@@ -159,12 +160,15 @@ export default class GuestTicketsController {
 
     if (ticket.status === 'closed') {
       session.flash('error', t('guest.ticket_closed'))
-      return response.redirect().back()
+      return redirectToRoute(response, 'escalated.guest.tickets.show', { token: params.token })
     }
 
     const { body } = request.only(['body'])
     const bodyError = requiredTextError(body, 'body')
-    if (bodyError) return backWithErrors(ctx, { body: bodyError })
+    if (bodyError) {
+      flashErrors(ctx, { body: bodyError })
+      return redirectToRoute(response, 'escalated.guest.tickets.show', { token: params.token })
+    }
 
     const reply = await Reply.create({
       ticketId: ticket.id,
@@ -184,7 +188,7 @@ export default class GuestTicketsController {
     await emitter.emit(ESCALATED_EVENTS.REPLY_CREATED, { reply })
 
     session.flash('success', t('guest.reply_sent'))
-    return response.redirect().back()
+    return redirectToRoute(response, 'escalated.guest.tickets.show', { token: params.token })
   }
 }
 
@@ -195,8 +199,12 @@ function guestUrl(action: 'verification' | 'lookup'): string {
 }
 
 /** An Inertia form visit reads errors from the session, as a VineJS failure leaves them. */
-function backWithErrors(ctx: HttpContext, errors: Record<string, string>) {
+function flashErrors(ctx: HttpContext, errors: Record<string, string>) {
   const messages = Object.entries(errors).map(([field, message]) => ({ field, message }))
   ctx.session.flashValidationErrors({ code: 'E_VALIDATION_ERROR', messages } as any)
+}
+
+function backWithErrors(ctx: HttpContext, errors: Record<string, string>) {
+  flashErrors(ctx, errors)
   return ctx.response.redirect().back()
 }
