@@ -106,7 +106,7 @@
     "@japa/assert": "^4.2.0",
     "@japa/runner": "^5.4.0",
     "@types/luxon": "^3.7.6",
-    "adm-zip": "^0.6.3",
+    "adm-zip": "^0.7.2",
     "better-sqlite3": "^13.2.0",
     "eslint": "^10.17.0",
     "imapflow": "^2.15.3",
