@@ -176,16 +176,17 @@ test.group('Ticket form fields', (group) => {
     assert.match(created.location!, /^\/support\/guest\/.+/)
     assert.notEqual(created.location, form)
 
+    // The guest's ticket page sends no referrer.
     const page = created.location!
     for (const body of NOT_TEXT) {
-      const visit = await guest.visit('POST', `${page}/reply`, { data: { body }, referer: page })
+      const visit = await guest.visit('POST', `${page}/reply`, { data: { body } })
       assert.equal(visit.status, 302, JSON.stringify(body))
+      assert.equal(visit.location, page)
+      assert.property(await errorsAfter(guest, page), 'body')
     }
-    const reply = await guest.visit('POST', `${page}/reply`, {
-      data: { body: 'Thank you' },
-      referer: page,
-    })
+    const reply = await guest.visit('POST', `${page}/reply`, { data: { body: 'Thank you' } })
     assert.equal(reply.status, 302)
+    assert.equal(reply.location, page)
     const { default: Ticket } = await import('../../src/models/ticket.js')
     const ticket = await Ticket.findByOrFail('guest_email', email)
     const replies = await running.db.from('escalated_replies').where('ticket_id', ticket.id)
