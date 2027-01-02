@@ -824,6 +824,17 @@ test.group('Single sign-on', (group) => {
     assert.equal(await statusOf(jwtCallback(guest(), forged)), 403)
   })
 
+  test('a response or token that is not text is refused like any other', async ({ assert }) => {
+    const value = { toString: 1 }
+    await samlProvider()
+    const saml = guest().visit('POST', `${SSO}/saml/acs`, { data: { SAMLResponse: value } })
+    assert.equal(await statusOf(saml), 403)
+
+    await jwtProvider()
+    const token = guest().visit('POST', `${SSO}/jwt/callback`, { data: { jwt: value } })
+    assert.equal(await statusOf(token), 403)
+  })
+
   test('JWT: a jti works once', async ({ assert }) => {
     await jwtProvider()
     const token = await jwt({ jti: 'only-once' })

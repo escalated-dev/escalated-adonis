@@ -82,9 +82,7 @@ export function legacyTokensEnabled(): boolean {
 }
 
 export function normalizeEmail(email: unknown): string {
-  return String(email ?? '')
-    .trim()
-    .toLowerCase()
+  return typeof email === 'string' ? email.trim().toLowerCase() : ''
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

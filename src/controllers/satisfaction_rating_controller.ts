@@ -3,6 +3,7 @@ import type Ticket from '../models/ticket.js'
 import SatisfactionRating from '../models/satisfaction_rating.js'
 import { t } from '../support/i18n.js'
 import { requireAuthUser } from '../support/auth_user.js'
+import { ratingValue, textOrNull } from '../support/request_fields.js'
 
 export default class SatisfactionRatingController {
   /**
@@ -27,6 +28,12 @@ export default class SatisfactionRatingController {
       return ctx.response.redirect().back()
     }
 
+    const value = ratingValue(rating)
+    if (value === null) {
+      ctx.session.flash('error', 'The rating must be between 1 and 5.')
+      return ctx.response.redirect().back()
+    }
+
     const existing = await SatisfactionRating.query().where('ticket_id', ticket.id).first()
     if (existing) {
       ctx.session.flash('error', t('rating.already_rated'))
@@ -35,8 +42,8 @@ export default class SatisfactionRatingController {
 
     await SatisfactionRating.create({
       ticketId: ticket.id,
-      rating: Number(rating),
-      comment: comment || null,
+      rating: value,
+      comment: textOrNull(comment),
       ratedByType: user.constructor.name,
       ratedById: user.id,
     })
@@ -60,6 +67,12 @@ export default class SatisfactionRatingController {
       return response.redirect().back()
     }
 
+    const value = ratingValue(rating)
+    if (value === null) {
+      session.flash('error', 'The rating must be between 1 and 5.')
+      return response.redirect().back()
+    }
+
     const existing = await SatisfactionRating.query().where('ticket_id', ticket.id).first()
     if (existing) {
       session.flash('error', t('rating.already_rated'))
@@ -68,8 +81,8 @@ export default class SatisfactionRatingController {
 
     await SatisfactionRating.create({
       ticketId: ticket.id,
-      rating: Number(rating),
-      comment: comment || null,
+      rating: value,
+      comment: textOrNull(comment),
       ratedByType: null,
       ratedById: null,
     })
