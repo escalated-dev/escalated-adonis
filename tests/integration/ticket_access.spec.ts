@@ -149,6 +149,51 @@ test.group('Configurable ticket access', (group) => {
     }
   })
 
+  test('an automation looks its assignee up once and checks every ticket', async ({
+    assert,
+    cleanup,
+  }) => {
+    const { default: Automation } = await import('../../src/models/automation.js')
+    const { default: AutomationRunner } = await import('../../src/services/automation_runner.js')
+    const authorization = getConfig().authorization
+    const { isAdmin } = authorization
+    cleanup(async () => {
+      authorization.isAdmin = isAdmin
+      getConfig().visibility = 'department'
+      await running.db.from('escalated_automations').delete()
+      await visible.merge({ assignedTo: null }).save()
+      await hidden.merge({ assignedTo: TEST_USERS.agent.id }).save()
+    })
+    await Automation.create({
+      name: 'Assign',
+      conditions: [{ field: 'subject_contains', value: 'Visibility' }],
+      actions: [{ type: 'assign', value: TEST_USERS.agent.id }],
+      active: true,
+      position: 0,
+    } as any)
+    let lookups = 0
+    authorization.isAdmin = (user: any) => {
+      lookups++
+      return isAdmin(user)
+    }
+
+    for (const [visibility, expected] of [
+      ['department', null],
+      ['all', TEST_USERS.agent.id],
+    ] as const) {
+      ;(getConfig() as any).visibility = visibility
+      await visible.merge({ assignedTo: null }).save()
+      await hidden.merge({ assignedTo: null }).save()
+      lookups = 0
+      await new AutomationRunner().run()
+      assert.equal(lookups, 1, visibility)
+      await visible.refresh()
+      await hidden.refresh()
+      assert.equal(visible.assignedTo, TEST_USERS.agent.id, visibility)
+      assert.equal(hidden.assignedTo, expected, visibility)
+    }
+  })
+
   test('scopes token-owner API queries', async ({ assert }) => {
     const { default: ApiToken } = await import('../../src/models/api_token.js')
     const { plainTextToken } = await ApiToken.createToken(TEST_USERS.agent, 'Access', ['agent'])
