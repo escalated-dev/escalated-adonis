@@ -59,9 +59,10 @@ export default class SatisfactionRatingController {
    * token: that page sends no referrer to go back to.
    */
   async storeGuest({ params, request, response, session }: HttpContext) {
-    const { ticketForToken } = await import('../support/guest_access.js')
+    const { privateResponse, ticketForToken } = await import('../support/guest_access.js')
     const ticket = await ticketForToken(params.token)
     if (!ticket) return response.notFound()
+    privateResponse(response)
 
     const { rating, comment } = request.only(['rating', 'comment'])
 

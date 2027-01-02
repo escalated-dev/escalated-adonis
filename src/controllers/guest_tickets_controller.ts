@@ -157,6 +157,7 @@ export default class GuestTicketsController {
     const { params, request, response, session } = ctx
     const ticket = await ticketForToken(params.token)
     if (!ticket) return response.notFound()
+    privateResponse(response)
 
     if (ticket.status === 'closed') {
       session.flash('error', t('guest.ticket_closed'))
