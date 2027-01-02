@@ -1,4 +1,4 @@
-import { accountCondition, agentCanTakeTicket } from '../support/ticket_access.js'
+import { accountCondition, ticketTaker } from '../support/ticket_access.js'
 import { DateTime } from 'luxon'
 import Automation from '../models/automation.js'
 import Ticket from '../models/ticket.js'
@@ -7,6 +7,9 @@ import Tag from '../models/tag.js'
 import Reply from '../models/reply.js'
 import logger from '@adonisjs/core/services/logger'
 import ImportContext from '../support/import_context.js'
+
+/** The ticket checks of the users an automation assigns to, by user id. */
+type Assignees = Map<unknown, Awaited<ReturnType<typeof ticketTaker>>>
 
 export default class AutomationRunner {
   /**
@@ -20,9 +23,10 @@ export default class AutomationRunner {
 
     for (const automation of automations) {
       const tickets = await this.findMatchingTickets(automation)
+      const assignees: Assignees = new Map()
 
       for (const ticket of tickets) {
-        await this.executeActions(automation, ticket)
+        await this.executeActions(automation, ticket, assignees)
         affected++
       }
 
@@ -102,9 +106,14 @@ export default class AutomationRunner {
   }
 
   /**
-   * Execute the automation's actions on a ticket.
+   * Execute the automation's actions on a ticket. `assignees` keeps the users looked up
+   * for the tickets before it.
    */
-  protected async executeActions(automation: Automation, ticket: Ticket): Promise<void> {
+  protected async executeActions(
+    automation: Automation,
+    ticket: Ticket,
+    assignees: Assignees = new Map()
+  ): Promise<void> {
     for (const action of automation.actions ?? []) {
       const type = action.type ?? ''
       const value = action.value
@@ -117,13 +126,16 @@ export default class AutomationRunner {
             await ticket.save()
             break
 
-          case 'assign':
-            if (!(await agentCanTakeTicket(value, ticket))) {
+          case 'assign': {
+            let canTake = assignees.get(value)
+            if (!canTake) assignees.set(value, (canTake = await ticketTaker(value)))
+            if (!(await canTake(ticket, ticket.departmentId))) {
               throw new Error(`user ${value} cannot be assigned this ticket`)
             }
             ticket.assignedTo = value as string | number
             await ticket.save()
             break
+          }
 
           case 'add_tag': {
             const tag = await Tag.query().where('name', value).first()
