@@ -3,6 +3,7 @@ import type Ticket from '../models/ticket.js'
 import SatisfactionRating from '../models/satisfaction_rating.js'
 import { t } from '../support/i18n.js'
 import { requireAuthUser } from '../support/auth_user.js'
+import { flashFormErrors } from '../support/form_errors.js'
 import { ratingValue, textOrNull } from '../support/request_fields.js'
 
 export default class SatisfactionRatingController {
@@ -30,7 +31,7 @@ export default class SatisfactionRatingController {
 
     const value = ratingValue(rating)
     if (value === null) {
-      ctx.session.flash('error', 'The rating must be between 1 and 5.')
+      flashFormErrors(ctx.session, { rating: 'The rating must be between 1 and 5.' })
       return ctx.response.redirect().back()
     }
 
@@ -69,7 +70,7 @@ export default class SatisfactionRatingController {
 
     const value = ratingValue(rating)
     if (value === null) {
-      session.flash('error', 'The rating must be between 1 and 5.')
+      flashFormErrors(session, { rating: 'The rating must be between 1 and 5.' })
       return response.redirect().back()
     }
 
