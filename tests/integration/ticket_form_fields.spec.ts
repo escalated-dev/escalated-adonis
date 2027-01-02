@@ -141,8 +141,9 @@ test.group('Ticket form fields', (group) => {
   test('a guest ticket and a guest reply need their fields as text', async ({ assert }) => {
     const guest = new InertiaClient(running.baseUrl)
     const form = '/support/guest/create'
+    let email = ''
     const post = async (extra: Record<string, unknown>) => {
-      const email = `${unique('guest')}@example.com`
+      email = `${unique('guest')}@example.com`
       return guest.visit('POST', '/support/guest', {
         data: {
           guest_name: 'Grace',
@@ -185,8 +186,9 @@ test.group('Ticket form fields', (group) => {
       referer: page,
     })
     assert.equal(reply.status, 302)
-    const ticket = await ticketWith(text)
-    const replies = await running.db.from('escalated_replies').where('ticket_id', ticket!.id)
+    const { default: Ticket } = await import('../../src/models/ticket.js')
+    const ticket = await Ticket.findByOrFail('guest_email', email)
+    const replies = await running.db.from('escalated_replies').where('ticket_id', ticket.id)
     assert.deepEqual(
       replies.map((row: any) => row.body),
       ['Thank you']
