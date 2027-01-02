@@ -237,6 +237,13 @@ test.group('Mobile guest API', (group) => {
     ]) {
       assert.property(invalid.data.errors, field)
     }
+    // More bytes than a text column holds on MySQL.
+    const long = await json('POST', `${MOBILE}/tickets`, {
+      ...ticketBody(address, proof),
+      description: '😀'.repeat(20_000),
+    })
+    assert.equal(long.status, 422)
+    assert.property(long.data.errors, 'description')
     // The proof was not touched, so it still works.
     const created = await json('POST', `${MOBILE}/tickets`, {
       ...ticketBody(address, proof),
@@ -444,6 +451,10 @@ test.group('Mobile guest API', (group) => {
     assert.equal(invalid.status, 422)
     assert.property(invalid.data.errors, 'body')
     assert.property(invalid.data.errors, 'email')
+
+    const long = await json('POST', path, { email: created.email, body: '😀'.repeat(20_000) })
+    assert.equal(long.status, 422)
+    assert.property(long.data.errors, 'body')
 
     const mismatch = await json('POST', path, { email: email('other'), body: 'Hi' })
     assert.equal(mismatch.status, 403)
