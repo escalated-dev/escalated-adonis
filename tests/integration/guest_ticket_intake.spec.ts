@@ -183,6 +183,10 @@ test.group('Guest ticket intake', (group) => {
       assert.equal(response.status, 400, `${JSON.stringify(Object.keys(body))}: ${response.text}`)
       assert.isString(response.data.message)
     }
+    const text = '😀'.repeat(255)
+    const description = '😀'.repeat(5000)
+    const response = await widgetTicket({ name: text, subject: text, description })
+    assert.equal(response.status, 201, response.text)
   })
 
   // ---- Guest form ------------------------------------------------------------

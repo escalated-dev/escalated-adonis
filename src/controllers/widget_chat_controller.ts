@@ -9,7 +9,7 @@ import { sanitizeWidgetMetadata } from '../support/widget_metadata.js'
 import { WIDGET_ORIGIN } from '../support/widget_origins.js'
 import { activeDepartmentId, isAgentReply, parseDepartmentId } from '../support/widget_contract.js'
 import { getConfig } from '../helpers/config.js'
-import { ratingValue, textOrNull } from '../support/request_fields.js'
+import { longerThan, ratingValue, textOrNull } from '../support/request_fields.js'
 import { resolveUserModel } from '../support/user_model.js'
 import Ticket from '../models/ticket.js'
 import {
@@ -79,7 +79,7 @@ export default class WidgetChatController {
       if (value !== undefined && value !== null && typeof value !== 'string') {
         return error(ctx, `${field} must be text`)
       }
-      if (field !== 'message' && value && value.length > 255) {
+      if (field !== 'message' && value && longerThan(value, 255)) {
         return error(ctx, `${field} may not be longer than 255 characters`)
       }
     }

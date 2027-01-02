@@ -29,11 +29,16 @@ export function ratingValue(value: unknown): number | null {
   return Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null
 }
 
+/** Whether the text has more than `max` characters. An emoji counts as one, as in a column. */
+export function longerThan(text: string, max: number): boolean {
+  return [...text].length > max
+}
+
 /** What is wrong with a required text field, or null. */
 export function requiredTextError(value: unknown, field: string, max?: number): string | null {
   const text = textOrNull(value)
   if (text === null) return `The ${field} field is required.`
-  if (max !== undefined && text.length > max) {
+  if (max !== undefined && longerThan(text, max)) {
     return `The ${field} may not be longer than ${max} characters.`
   }
   return null
