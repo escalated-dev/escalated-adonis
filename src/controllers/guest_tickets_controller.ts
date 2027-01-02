@@ -22,6 +22,8 @@ import {
   privateResponse,
   ticketForToken,
 } from '../support/guest_access.js'
+import { requiredTextError } from '../support/request_fields.js'
+import { activeDepartmentId } from '../support/widget_contract.js'
 import { proofErrors } from './guest_verification_controller.js'
 
 export default class GuestTicketsController {
@@ -78,12 +80,13 @@ export default class GuestTicketsController {
 
     const errors: Record<string, string> = {}
     if (!isValidEmail(email)) errors.guest_email = 'Enter a valid email address.'
-    if (typeof data.subject !== 'string' || data.subject.trim() === '') {
-      errors.subject = 'The subject field is required.'
+    if (name && name.length > 255) {
+      errors.guest_name = 'The name may not be longer than 255 characters.'
     }
-    if (typeof data.description !== 'string' || data.description.trim() === '') {
-      errors.description = 'The description field is required.'
-    }
+    const subjectError = requiredTextError(data.subject, 'subject', 255)
+    if (subjectError) errors.subject = subjectError
+    const descriptionError = requiredTextError(data.description, 'description')
+    if (descriptionError) errors.description = descriptionError
     Object.assign(errors, proofErrors(data))
     if (Object.keys(errors).length > 0) return backWithErrors(ctx, errors)
 
@@ -102,7 +105,7 @@ export default class GuestTicketsController {
             description: data.description,
             priority: data.priority,
             channel: 'web',
-            departmentId: data.department_id || null,
+            departmentId: await activeDepartmentId(data.department_id),
             attachments: request.files('attachments'),
             verified: true,
           })
@@ -149,7 +152,8 @@ export default class GuestTicketsController {
   /**
    * POST /support/guest/:token/reply — Reply to guest ticket
    */
-  async reply({ params, request, response, session }: HttpContext) {
+  async reply(ctx: HttpContext) {
+    const { params, request, response, session } = ctx
     const ticket = await ticketForToken(params.token)
     if (!ticket) return response.notFound()
 
@@ -159,6 +163,8 @@ export default class GuestTicketsController {
     }
 
     const { body } = request.only(['body'])
+    const bodyError = requiredTextError(body, 'body')
+    if (bodyError) return backWithErrors(ctx, { body: bodyError })
 
     const reply = await Reply.create({
       ticketId: ticket.id,

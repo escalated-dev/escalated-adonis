@@ -529,6 +529,30 @@ test.group('Two-factor authentication', (group) => {
     assert.isNotNull(rows[0].confirmed_at)
   })
 
+  test('a code that is not text is refused as a wrong code', async ({ assert }) => {
+    enforce()
+    const secret = await enrol(TEST_USERS.agent)
+    const client = as(TEST_USERS.agent)
+    for (const [data, field] of [
+      [{ code: { toString: 1 } }, 'code'],
+      [{ code: [codeFor(secret)] }, 'code'],
+      [{ recovery_code: { toString: 1 } }, 'recovery_code'],
+      [{ recovery_code: [RECOVERY_CODES[0]] }, 'recovery_code'],
+    ] as const) {
+      const visit = await client.visit('POST', CHALLENGE, { data, referer: CHALLENGE })
+      assert.equal(visit.status, 302, JSON.stringify(data))
+      assert.equal(visit.location, CHALLENGE)
+      const page = await client.visit('GET', CHALLENGE)
+      assert.property(page.body.flash.errors ?? {}, field)
+    }
+    await passChallenge(client, secret)
+
+    const admin = as(TEST_USERS.admin)
+    await admin.visit('POST', `${ENROL}/setup`, { data: {}, referer: ENROL })
+    const confirm = { data: { code: { toString: 1 } }, referer: ENROL }
+    assert.equal(await statusOf(admin.visit('POST', `${ENROL}/confirm`, confirm)), 302)
+  })
+
   // ---- Turning it off --------------------------------------------------------------
 
   /** A client that passed the challenge with a recovery code, so TOTP codes are unused. */

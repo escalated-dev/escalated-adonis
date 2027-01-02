@@ -37,8 +37,7 @@ export default class TwoFactorChallengeController {
     }
 
     const challengePath = `/${this.prefix()}/two-factor/challenge`
-    const code = String(ctx.request.input('code') ?? '')
-    const recoveryCode = String(ctx.request.input('recovery_code') ?? '')
+    const { code, recovery_code: recoveryCode } = ctx.request.only(['code', 'recovery_code'])
     const errors = await useSubmittedCode(ctx, record, code, recoveryCode, 'challenge')
     if (errors) {
       ctx.session.flash('errors', errors)

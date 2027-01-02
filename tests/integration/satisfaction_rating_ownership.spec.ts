@@ -75,4 +75,34 @@ test.group('Satisfaction rating ownership', (group) => {
     assert.equal(ratings[0].rating, 5)
     assert.equal(String(ratings[0].rated_by_id), String(TEST_USERS.customer.id))
   })
+
+  test('only a whole number from 1 to 5 is stored as a rating', async ({ assert }) => {
+    const { issue, markVerified } = await import('../../src/support/guest_access.js')
+    const ticket = await resolvedTicketFor(TEST_USERS.customer.id)
+    ticket.guestEmail = 'grace@example.com'
+    await ticket.save()
+    await markVerified(ticket, ticket.guestEmail)
+    const token = await issue(ticket)
+
+    const customer = new InertiaClient(running.baseUrl, { user: TEST_USERS.customer })
+    const guest = new InertiaClient(running.baseUrl)
+    const referer = `/support/${ticket.reference}`
+    for (const [client, url] of [
+      [customer, `/support/${ticket.reference}/rate`],
+      [guest, `/support/guest/${token}/rate`],
+    ] as const) {
+      for (const rating of [undefined, 0, 6, 99, 2.5, 'great', true, ['x'], { toString: 1 }]) {
+        const visit = await client.visit('POST', url, { data: { rating }, referer })
+        assert.equal(visit.status, 302, `${url} ${JSON.stringify(rating)}`)
+        assert.lengthOf(await ratingsFor(ticket.id), 0, JSON.stringify(rating))
+      }
+    }
+
+    const data = { rating: '4', comment: { toString: 1 } }
+    const visit = await guest.visit('POST', `/support/guest/${token}/rate`, { data, referer })
+    assert.equal(visit.status, 302)
+    const ratings = await ratingsFor(ticket.id)
+    assert.equal(ratings[0].rating, 4)
+    assert.isNull(ratings[0].comment)
+  })
 })

@@ -6,6 +6,7 @@ import SsoService, { SsoValidationError, type SsoProvider } from '../services/ss
 import SsoHandoff from '../services/sso_handoff.js'
 import SsoUserResolver from '../services/sso_user_resolver.js'
 import TwoFactorSession from '../support/two_factor_session.js'
+import { textOrNull } from '../support/request_fields.js'
 import {
   isLocalPath,
   ssoConfig,
@@ -81,7 +82,7 @@ export default class SsoController {
 
     let answer: Awaited<ReturnType<SsoService['samlAnswer']>>
     try {
-      answer = await this.sso.samlAnswer(String(ctx.request.input('SAMLResponse') ?? ''))
+      answer = await this.sso.samlAnswer(textOrNull(ctx.request.input('SAMLResponse')) ?? '')
     } catch (error) {
       return this.refuse(ctx, error)
     }
@@ -117,7 +118,9 @@ export default class SsoController {
 
   async jwtCallback(ctx: HttpContext) {
     if (!(await this.requireProvider(ctx, 'jwt'))) return
-    return this.signIn(ctx, () => this.sso.validateJwtToken(String(ctx.request.input('jwt') ?? '')))
+    return this.signIn(ctx, () =>
+      this.sso.validateJwtToken(textOrNull(ctx.request.input('jwt')) ?? '')
+    )
   }
 
   // ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { normalizeAccount } from '../support/ticket_access.js'
+import { agentCanTakeTicket, normalizeAccount } from '../support/ticket_access.js'
 import { DateTime } from 'luxon'
 import Ticket from '../models/ticket.js'
 import CustomStatus from '../models/custom_status.js'
@@ -308,6 +308,9 @@ export default class WorkflowEngine {
           await ticket.save()
           break
         case 'assign_agent':
+          if (!(await agentCanTakeTicket(action.value ?? '', ticket))) {
+            throw new Error(`user ${action.value} cannot be assigned ticket ${ticket.id}`)
+          }
           ticket.assignedTo = action.value as string | number
           await ticket.save()
           break

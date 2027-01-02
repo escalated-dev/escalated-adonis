@@ -98,7 +98,8 @@ export default class AdminTwoFactorController {
    * verifying the first TOTP code.
    */
   async confirm(ctx: HttpContext) {
-    const code = String(ctx.request.input('code', '')).trim()
+    const input = ctx.request.input('code')
+    const code = typeof input === 'string' ? input.trim() : ''
     if (!/^\d{6}$/.test(code)) {
       ctx.session.flash('errors', { code: 'Enter the 6-digit code from your authenticator app.' })
       return ctx.response.redirect().back()

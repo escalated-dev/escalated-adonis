@@ -1,4 +1,4 @@
-import { accountCondition } from '../support/ticket_access.js'
+import { accountCondition, agentCanTakeTicket } from '../support/ticket_access.js'
 import { DateTime } from 'luxon'
 import Automation from '../models/automation.js'
 import Ticket from '../models/ticket.js'
@@ -118,6 +118,9 @@ export default class AutomationRunner {
             break
 
           case 'assign':
+            if (!(await agentCanTakeTicket(value, ticket))) {
+              throw new Error(`user ${value} cannot be assigned this ticket`)
+            }
             ticket.assignedTo = value as string | number
             await ticket.save()
             break
