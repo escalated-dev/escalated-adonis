@@ -238,7 +238,10 @@ test.group('Mobile guest API', (group) => {
       assert.property(invalid.data.errors, field)
     }
     // The proof was not touched, so it still works.
-    const created = await json('POST', `${MOBILE}/tickets`, ticketBody(address, proof))
+    const created = await json('POST', `${MOBILE}/tickets`, {
+      ...ticketBody(address, proof),
+      subject: '😀'.repeat(255),
+    })
     assert.equal(created.status, 201, created.text)
   })
 

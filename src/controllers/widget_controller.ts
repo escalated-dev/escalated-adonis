@@ -4,6 +4,7 @@ import Ticket from '../models/ticket.js'
 import EscalatedSetting from '../models/escalated_setting.js'
 import Article from '../models/article.js'
 import TicketService from '../services/ticket_service.js'
+import { longerThan } from '../support/request_fields.js'
 import { sanitizeWidgetMetadata } from '../support/widget_metadata.js'
 import { WIDGET_ORIGIN } from '../support/widget_origins.js'
 import { activeDepartmentId, articleExcerpt } from '../support/widget_contract.js'
@@ -310,12 +311,13 @@ function validateWidgetTicket(data: Record<string, any>): string | null {
   if (data.name !== undefined && data.name !== null && typeof data.name !== 'string') {
     return 'The name must be text.'
   }
-  if (text(data.name).length > 255) return 'The name may not be longer than 255 characters.'
+  if (longerThan(text(data.name), 255)) return 'The name may not be longer than 255 characters.'
   if (text(data.email).length > 255 || !EMAIL_PATTERN.test(text(data.email))) {
     return 'The email must be a valid email address.'
   }
-  if (text(data.subject).length > 255) return 'The subject may not be longer than 255 characters.'
-  if (String(data.description).length > 5000) {
+  if (longerThan(text(data.subject), 255))
+    return 'The subject may not be longer than 255 characters.'
+  if (longerThan(String(data.description), 5000)) {
     return 'The description may not be longer than 5000 characters.'
   }
   return null

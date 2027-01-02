@@ -9,6 +9,7 @@ import TicketService from '../../services/ticket_service.js'
 import { ESCALATED_EVENTS } from '../../events/index.js'
 import { getConfig } from '../../helpers/config.js'
 import { PRIORITY_LABELS, STATUS_LABELS } from '../../types.js'
+import { longerThan } from '../../support/request_fields.js'
 import { signAttachments } from '../../support/attachment_access.js'
 import { findHostUser } from '../../support/user_model.js'
 import {
@@ -208,7 +209,7 @@ function requiredText(
   const label = field.replace(/_/g, ' ')
   if (typeof value !== 'string' || value.trim() === '') {
     errors[field] = `The ${label} field is required.`
-  } else if (value.length > max) {
+  } else if (longerThan(value, max)) {
     errors[field] = `The ${label} field must not be greater than ${max} characters.`
   }
 }
