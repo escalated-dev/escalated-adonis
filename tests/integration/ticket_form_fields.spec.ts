@@ -185,6 +185,8 @@ test.group('Ticket form fields', (group) => {
       const visit = await guest.visit('POST', `${page}/reply`, { data: { body } })
       assert.equal(visit.status, 302, JSON.stringify(body))
       assert.equal(visit.location, page)
+      assert.equal(visit.headers.get('referrer-policy'), 'no-referrer')
+      assert.equal(visit.headers.get('cache-control'), 'no-store, private')
       assert.property(await errorsAfter(guest, page), 'body')
     }
     const reply = await guest.visit('POST', `${page}/reply`, { data: { body: 'Thank you' } })

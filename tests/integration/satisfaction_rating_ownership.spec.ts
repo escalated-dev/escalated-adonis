@@ -1,3 +1,4 @@
+import type { Assert } from '@japa/assert'
 import { test } from '@japa/runner'
 import { InertiaClient, testApp, type TestApp } from './helpers/app.js'
 import { TEST_USERS } from './fixtures/user.js'
@@ -41,6 +42,12 @@ test.group('Satisfaction rating ownership', (group) => {
       slaFirstResponseBreached: false,
       slaResolutionBreached: false,
     } as any)
+  }
+
+  /** The guest's address is a way into the ticket: it is not cached or passed on. */
+  function assertPrivate(assert: Assert, headers: Headers) {
+    assert.equal(headers.get('cache-control'), 'no-store, private')
+    assert.equal(headers.get('referrer-policy'), 'no-referrer')
   }
 
   async function ratingsFor(ticketId: number) {
@@ -96,6 +103,7 @@ test.group('Satisfaction rating ownership', (group) => {
         const visit = await client.visit('POST', url, { data: { rating }, referer })
         assert.equal(visit.status, 302, `${url} ${JSON.stringify(rating)}`)
         assert.equal(visit.location, page)
+        if (client === guest) assertPrivate(assert, visit.headers)
         assert.lengthOf(await ratingsFor(ticket.id), 0, JSON.stringify(rating))
         const shown = await client.visit('GET', page)
         assert.property(shown.body.flash.inputErrorsBag ?? {}, 'rating', JSON.stringify(shown.body))
@@ -106,6 +114,7 @@ test.group('Satisfaction rating ownership', (group) => {
     const visit = await guest.visit('POST', `/support/guest/${token}/rate`, { data })
     assert.equal(visit.status, 302)
     assert.equal(visit.location, `/support/guest/${token}`)
+    assertPrivate(assert, visit.headers)
     const ratings = await ratingsFor(ticket.id)
     assert.equal(ratings[0].rating, 4)
     assert.isNull(ratings[0].comment)
