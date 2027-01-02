@@ -22,7 +22,7 @@ import {
   privateResponse,
   ticketForToken,
 } from '../support/guest_access.js'
-import { requiredTextError } from '../support/request_fields.js'
+import { longerThan, requiredTextError } from '../support/request_fields.js'
 import { activeDepartmentId } from '../support/widget_contract.js'
 import { proofErrors } from './guest_verification_controller.js'
 
@@ -80,7 +80,7 @@ export default class GuestTicketsController {
 
     const errors: Record<string, string> = {}
     if (!isValidEmail(email)) errors.guest_email = 'Enter a valid email address.'
-    if (name && name.length > 255) {
+    if (name && longerThan(name, 255)) {
       errors.guest_name = 'The name may not be longer than 255 characters.'
     }
     const subjectError = requiredTextError(data.subject, 'subject', 255)

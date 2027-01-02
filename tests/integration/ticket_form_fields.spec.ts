@@ -168,7 +168,9 @@ test.group('Ticket form fields', (group) => {
       assert.equal(visit.location, form)
     }
 
-    const created = await post({ department_id: ['x'] })
+    // An emoji is one character.
+    const text = '😀'.repeat(255)
+    const created = await post({ guest_name: text, subject: text, department_id: ['x'] })
     assert.equal(created.status, 302, JSON.stringify(created.body))
     assert.match(created.location!, /^\/support\/guest\/.+/)
     assert.notEqual(created.location, form)
@@ -183,7 +185,7 @@ test.group('Ticket form fields', (group) => {
       referer: page,
     })
     assert.equal(reply.status, 302)
-    const ticket = await ticketWith('Guest form')
+    const ticket = await ticketWith(text)
     const replies = await running.db.from('escalated_replies').where('ticket_id', ticket!.id)
     assert.deepEqual(
       replies.map((row: any) => row.body),
