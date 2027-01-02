@@ -17,6 +17,8 @@ import { getConfig } from '../../src/helpers/config.js'
 */
 
 const NOT_TEXT = [undefined, '', ['x'], { toString: 1 }, 5, true]
+/** Few enough characters, but more bytes than a text column holds on MySQL. */
+const TOO_LONG = '😀'.repeat(20_000)
 
 test.group('Ticket form fields', (group) => {
   let running: TestApp
@@ -73,7 +75,7 @@ test.group('Ticket form fields', (group) => {
 
   test('a customer ticket needs a subject and a description as text', async ({ assert }) => {
     for (const field of ['subject', 'description']) {
-      const values = field === 'subject' ? [...NOT_TEXT, 'x'.repeat(256)] : NOT_TEXT
+      const values = field === 'subject' ? [...NOT_TEXT, 'x'.repeat(256)] : [...NOT_TEXT, TOO_LONG]
       for (const value of values) {
         const visit = await customer.visit('POST', '/support', {
           data: { subject: 'Subject', description: 'Description', [field]: value },
@@ -119,7 +121,7 @@ test.group('Ticket form fields', (group) => {
   test('a customer reply needs a body as text', async ({ assert }) => {
     const ticket = await openedByCustomer()
     const page = `/support/${ticket.reference}`
-    for (const body of NOT_TEXT) {
+    for (const body of [...NOT_TEXT, TOO_LONG]) {
       const visit = await customer.visit('POST', `${page}/reply`, { data: { body }, referer: page })
       assert.equal(visit.status, 302, JSON.stringify(body))
       assert.property(await errorsAfter(customer, page), 'body')
@@ -163,6 +165,7 @@ test.group('Ticket form fields', (group) => {
       ['subject', 'x'.repeat(256)],
       ['subject', ['x']],
       ['description', { toString: 1 }],
+      ['description', TOO_LONG],
     ] as const) {
       const visit = await post({ [field]: value })
       assert.equal(visit.status, 302, `${field} ${JSON.stringify(value)}`)
@@ -178,7 +181,7 @@ test.group('Ticket form fields', (group) => {
 
     // The guest's ticket page sends no referrer.
     const page = created.location!
-    for (const body of NOT_TEXT) {
+    for (const body of [...NOT_TEXT, TOO_LONG]) {
       const visit = await guest.visit('POST', `${page}/reply`, { data: { body } })
       assert.equal(visit.status, 302, JSON.stringify(body))
       assert.equal(visit.location, page)
