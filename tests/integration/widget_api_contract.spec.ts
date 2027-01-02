@@ -387,10 +387,15 @@ test.group('Widget API contract', (group) => {
     const long = await api('POST', '/chat/start', preChat({ name: 'x'.repeat(256) }))
     assert.equal(long.status, 400, long.text)
 
+    // More bytes than a text column holds on MySQL.
+    const tooLong = '😀'.repeat(20_000)
+    const message = await api('POST', '/chat/start', preChat({ message: tooLong }))
+    assert.equal(message.status, 400, message.text)
+
     const text = '😀'.repeat(255)
     const started = await api('POST', '/chat/start', preChat({ name: text, subject: text }))
     assert.equal(started.status, 201, started.text)
-    for (const body of [['x'], { a: 1 }, 5]) {
+    for (const body of [['x'], { a: 1 }, 5, tooLong]) {
       const refused = await api('POST', `/chat/${started.data.id}/messages`, { body })
       assert.equal(refused.status, 400, `${JSON.stringify(body)} ${refused.text}`)
     }

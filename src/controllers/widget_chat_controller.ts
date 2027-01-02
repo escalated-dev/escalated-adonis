@@ -9,7 +9,13 @@ import { sanitizeWidgetMetadata } from '../support/widget_metadata.js'
 import { WIDGET_ORIGIN } from '../support/widget_origins.js'
 import { activeDepartmentId, isAgentReply, parseDepartmentId } from '../support/widget_contract.js'
 import { getConfig } from '../helpers/config.js'
-import { longerThan, ratingValue, textOrNull } from '../support/request_fields.js'
+import {
+  MAX_TEXT,
+  lengthLimit,
+  longerThan,
+  ratingValue,
+  textOrNull,
+} from '../support/request_fields.js'
 import { resolveUserModel } from '../support/user_model.js'
 import Ticket from '../models/ticket.js'
 import {
@@ -79,8 +85,9 @@ export default class WidgetChatController {
       if (value !== undefined && value !== null && typeof value !== 'string') {
         return error(ctx, `${field} must be text`)
       }
-      if (field !== 'message' && value && longerThan(value, 255)) {
-        return error(ctx, `${field} may not be longer than 255 characters`)
+      const max = field === 'message' ? MAX_TEXT : 255
+      if (value && longerThan(value, max)) {
+        return error(ctx, `${field} may not be longer than ${lengthLimit(max)}`)
       }
     }
 
@@ -234,6 +241,9 @@ export default class WidgetChatController {
     }
     if (typeof body !== 'string') {
       return error(ctx, 'body must be text')
+    }
+    if (longerThan(body, MAX_TEXT)) {
+      return error(ctx, `body may not be longer than ${lengthLimit(MAX_TEXT)}`)
     }
 
     const reply = await this.chatService.sendMessage(
